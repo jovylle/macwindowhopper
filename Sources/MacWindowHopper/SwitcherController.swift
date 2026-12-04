@@ -13,15 +13,15 @@
 //   One physical press can come through both paths; holdTab drops a second press within 60 ms (PressDeduper).
 // - A hold session also polls Option at 60 Hz. When Option is up, it commits as if released. The tap's
 //   flagsChanged release and the poll can both fire; the second call finds the session idle and does nothing.
-// - While a hold session runs, the hotkey trigger is asked to register Option+Esc/Return/arrows/grave/slash/
-//   Backspace (onHoldSessionChanged), and removes them when the session ends.
+// - While a hold session runs, the hotkey trigger is asked to register Option+Esc/Return/arrows/grave/Backspace
+//   (onHoldSessionChanged), and removes them when the session ends.
 // - Actions: Backspace closes the selected window (AXPress on its close button) and Shift+Backspace quits its app.
 //   The session stays open. 150 ms later the list is read again with the same settings, the selection keeps its
 //   index (clamped), and the panel is redrawn. Close and quit keys are ignored until that reload has run.
-// - Search: "/" makes a hold session sticky (Option release no longer commits; the panel takes the keyboard) and
-//   opens the query. `allWindows` is the full list in order; `windows` is the filtered list the panel shows and
-//   the keys act on. Each query change selects the best match. The first Escape leaves search, the second cancels.
-//   Backspace edits the query while searching, so it never closes a window then.
+// - Escape cancels the session. Up and Down move the selection in a sticky session.
+// - Show settings (copied with the session): Hint letters off means no letters are registered with the hotkey
+//   trigger, holdHint returns false and a letter key does nothing. Other Show settings only change what is drawn
+//   (PanelLayout, HopHintsView).
 // - Footer notices (a window that cannot be closed) show for 1.5 s and are cleared with the session.
 // - The list is fixed when the session starts. It uses the screen under the pointer at that moment, or every
 //   screen when Settings say All screens. The panel still opens on the pointer's screen in both cases. The screens
@@ -57,12 +57,8 @@ final class SwitcherController: HoldInput {
     /// The settings copied at the start of the current session (or the defaults while idle).
     private var session = AppSettings.defaults
     private var phase: Phase = .idle
-    /// The windows the panel shows: `allWindows`, filtered by the search query when searching.
+    /// The windows the panel shows, in list order (recency or by app), and the keys act on.
     private var windows: [SwitchableWindow] = []
-    /// Every window the session allows, in list order (recency or by app). Search filters this list.
-    private var allWindows: [SwitchableWindow] = []
-    /// Nil when not searching; otherwise the query typed so far.
-    private var searchQuery: String?
     private var selection = SwitcherSelection(count: 0)
     private var message: String?
     /// A footer notice (for example "This window cannot be closed"), shown until noticeTimer fires.
@@ -112,10 +108,6 @@ final class SwitcherController: HoldInput {
 
     // MARK: Triggers
 
-    private var isSearching: Bool {
-        searchQuery != nil
-    }
-
     var isHoldSessionActive: Bool {
         switch phase {
         case .pending, .holding: return true
@@ -149,15 +141,16 @@ final class SwitcherController: HoldInput {
         handle(shift ? .previous : .next)
     }
 
-    /// Keys pressed during a hold session: arrows, grave, Return, Esc, and Hop Hints letters.
+    /// Keys pressed during a hold session: arrows, grave, Return, Esc, and Backspace.
     func holdCommand(_ command: SwitcherCommand) {
         handle(command)
     }
 
     /// Option+letter during a hold session. Returns true when the letter is a hint of a listed row, so the
-    /// event tap swallows the key; false lets the key through to the app underneath.
+    /// event tap swallows the key; false lets the key through to the app underneath. Always false with Hint letters off.
     func holdHint(_ letter: Character) -> Bool {
-        guard isHoldSessionActive,
+        guard session.showHintLetters,
+              isHoldSessionActive,
               let index = HintAssigner.index(forLetter: letter),
               windows.indices.contains(index) else {
             return false
@@ -202,90 +195,21 @@ final class SwitcherController: HoldInput {
                 panel.select(selection.index)
             }
         case .commit:
-            // While searching with no match, Return has nothing to switch to, so the session stays open.
-            if isSearching, windows.isEmpty { return }
             commit(index: selection.index)
         case .cancel:
-            if isSearching {
-                exitSearch()
-            } else {
-                endSession()
-            }
+            endSession()
         case .hop(let letter):
-            if isSearching {
-                appendToQuery(letter)
-            } else if let index = HintAssigner.index(forLetter: letter), windows.indices.contains(index) {
-                commit(index: index)
+            // A Hop Hints letter jumps to its row, only while Hint letters are on.
+            guard session.showHintLetters,
+                  let index = HintAssigner.index(forLetter: letter),
+                  windows.indices.contains(index) else {
+                return
             }
-        case .typed(let character):
-            appendToQuery(character)
-        case .startSearch:
-            startSearch()
+            commit(index: index)
         case .closeWindow:
-            if isSearching {
-                deleteQueryCharacter()
-            } else {
-                closeSelected()
-            }
+            closeSelected()
         case .quitApp:
             quitSelected()
-        }
-    }
-
-    // MARK: Search
-
-    /// "/": starts search. A hold session becomes sticky first, so the panel can take the keyboard.
-    private func startSearch() {
-        guard !isSearching else { return }
-        becomeSticky()
-        searchQuery = ""
-        applySearch()
-        selection = SwitcherSelection(count: windows.count, index: selection.index)
-        presentPanel()
-    }
-
-    /// Escape while searching: back to the full list, keeping the selected window when it is still listed.
-    private func exitSearch() {
-        guard isSearching else { return }
-        let selectedID = selectedWindow?.candidate.id
-        searchQuery = nil
-        applySearch()
-        let index = selectedID.flatMap { id in windows.firstIndex { $0.candidate.id == id } } ?? 0
-        selection = SwitcherSelection(count: windows.count, index: index)
-        presentPanel()
-    }
-
-    private func appendToQuery(_ character: Character) {
-        guard isSearching, WindowSearch.isTypeable(character) else { return }
-        setQuery((searchQuery ?? "") + String(character).lowercased())
-    }
-
-    private func deleteQueryCharacter() {
-        guard let query = searchQuery, !query.isEmpty else { return }
-        setQuery(String(query.dropLast()))
-    }
-
-    private func setQuery(_ query: String) {
-        searchQuery = query
-        applySearch()
-        // The best match is first, so every change selects the top row.
-        selection = SwitcherSelection(count: windows.count)
-        presentPanel()
-    }
-
-    /// Filters `allWindows` by the query into `windows` (or copies them all when not searching), and sets the
-    /// message for the list that results.
-    private func applySearch() {
-        if let query = searchQuery {
-            let items = allWindows.map { SearchItem(title: $0.candidate.title, appName: $0.appName) }
-            windows = WindowSearch.rank(query: query, items: items).map { allWindows[$0] }
-        } else {
-            windows = allWindows
-        }
-        if allWindows.isEmpty {
-            message = "No windows on this screen"
-        } else {
-            message = windows.isEmpty ? "No matching windows" : nil
         }
     }
 
@@ -317,7 +241,7 @@ final class SwitcherController: HoldInput {
         }
     }
 
-    /// Rebuilds the list with the same settings and search, on the screen the panel is already on. The selection
+    /// Rebuilds the list with the same settings, on the screen the panel is already on. The selection
     /// keeps its index, clamped to the rows that remain. With no rows left, the panel shows its message.
     private func reloadAfterAction() {
         reloadPending = false
@@ -348,17 +272,6 @@ final class SwitcherController: HoldInput {
     }
 
     // MARK: Session state changes
-
-    /// Turns a hold session into a sticky one: Option release no longer commits, and the panel takes the keyboard.
-    /// Does nothing when the session is already sticky.
-    private func becomeSticky() {
-        guard isHoldSessionActive else { return }
-        showTimer?.invalidate()
-        showTimer = nil
-        stopHoldFallback()
-        phase = .sticky
-        activateApp()
-    }
 
     private func activateApp() {
         if #available(macOS 14.0, *) {
@@ -396,12 +309,6 @@ final class SwitcherController: HoldInput {
 
     private func showPanel(takeKeyboard: Bool) {
         guard let screen = listingScreen else { return }
-        let layout = HopLayout(
-            density: session.density,
-            showsGlyph: session.showPositionGlyph,
-            showsAppName: session.showAppName,
-            look: session.lookPreset
-        )
         let content = HopPanelContent.make(
             windows: windows,
             selectedIndex: selection.index,
@@ -410,12 +317,10 @@ final class SwitcherController: HoldInput {
             screens: listingScreens,
             showsAllScreens: session.screenScope == .allScreens,
             needsAccessibility: needsAccessibility,
-            layout: layout,
-            searchQuery: searchQuery,
+            layout: HopLayout(settings: session),
             notice: notice
         )
         panel.appearance = session.theme.panelAppearance
-        panel.isSearching = isSearching
         panel.present(content, on: screen, takeKeyboard: takeKeyboard)
     }
 
@@ -440,8 +345,6 @@ final class SwitcherController: HoldInput {
         phase = .idle
         panel.dismiss()
         windows = []
-        allWindows = []
-        searchQuery = nil
         message = nil
         notice = nil
         noticeTimer?.invalidate()
@@ -458,7 +361,9 @@ final class SwitcherController: HoldInput {
         releasePoll = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             self?.pollOptionState()
         }
-        onHoldSessionChanged?(true, HintAssigner.letters(count: windows.count))
+        // With Hint letters off, no letter is registered, so Option+letter reaches the app underneath.
+        let letters = session.showHintLetters ? HintAssigner.letters(count: windows.count) : []
+        onHoldSessionChanged?(true, letters)
     }
 
     private func stopHoldFallback() {
@@ -490,7 +395,6 @@ final class SwitcherController: HoldInput {
         // The screen is set before the trust check so the panel can still show the "grant Accessibility"
         // message. Without a screen, showPanel draws nothing and every trigger looks dead.
         guard let screen = fixedScreen ?? WindowProvider.screenUnderPointer() else {
-            allWindows = []
             windows = []
             message = "No screen found"
             needsAccessibility = false
@@ -510,7 +414,6 @@ final class SwitcherController: HoldInput {
         ), appReads: WindowProvider.lastAppReads)
         needsAccessibility = !AXIsProcessTrusted()
         guard !needsAccessibility else {
-            allWindows = []
             windows = []
             message = "Grant Accessibility to list windows"
             return
@@ -531,11 +434,11 @@ final class SwitcherController: HoldInput {
         let recent = mru.sorted(found) { $0.candidate.id }
         switch session.order {
         case .recentlyUsed:
-            allWindows = recent
+            windows = recent
         case .byApp:
-            allWindows = AppGrouping.groupedByApp(recent) { $0.candidate.processID }
+            windows = AppGrouping.groupedByApp(recent) { $0.candidate.processID }
         }
-        applySearch()
+        message = windows.isEmpty ? "No windows on this screen" : nil
     }
 
     private func noteActivated(processID: pid_t) {

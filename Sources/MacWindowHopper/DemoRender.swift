@@ -1,17 +1,17 @@
 // DemoRender.swift
-// `MacWindowHopper --render-demo <output.png> [--dark|--light] [--search <query>] [--screens all|current]
-// [--short-titles] [--preset <name>]` draws the Hop Hints panel with fixed fake windows into a PNG at 2x, so the
+// `MacWindowHopper --render-demo <output.png> [--dark|--light] [--screens all|current] [--short-titles]
+// [--preset <name>] [--hide <parts>]` draws the Hop Hints panel with fixed fake windows into a PNG at 2x, so the
 // design can be reviewed without a real desktop. It reads no windows, takes no screenshot and shows no UI. main.swift
-// runs it before NSApplication starts. --search draws the search state: the rows are filtered with the same
-// WindowSearch.rank the app uses. --screens all draws rows from two fake screens (the second one left of the primary,
+// runs it before NSApplication starts. --screens all draws rows from two fake screens (the second one left of the primary,
 // with negative x) with screen chips. --short-titles draws three short titles, so the panel sits at its minimum width
 // (footer check). --preset draws the panel with that look (LookPreset: hop, compact, mono, ocean, paper, neon) and its
-// density, glyph and app name.
+// density, glyph and app name. --hide switches parts off, as the Show settings do: a comma list of header, hints
+// (hint letters), icon, appname, glyph, chip and footer (key hints). The title is always drawn.
 //
 // Gotchas:
 // - The rows use fake titles and placeholder icon squares. Nothing here calls Accessibility or touches an app.
-// - --search needs a value. Without one the command prints the usage and exits 2. A --screens value that is not
-//   all or current does the same.
+// - A --screens value that is not all or current, a --preset that is not a look, or a --hide with a name that is not
+//   one of the parts, prints the usage and exits 2. --hide needs a value.
 // - The PNG is rendered with cacheDisplay into a bitmap that has twice the point size in pixels. If the system
 //   gives a bitmap of another size, an explicit 2x bitmap is used instead.
 // - Without a flag the dark palette is used.
@@ -24,8 +24,9 @@ import MacWindowHopperCore
 
 enum DemoRender {
     static let usage = """
-        usage: MacWindowHopper --render-demo <output.png> [--dark|--light] [--search <query>] \
-        [--screens all|current] [--short-titles] [--preset <name>]
+        usage: MacWindowHopper --render-demo <output.png> [--dark|--light] \
+        [--screens all|current] [--short-titles] [--preset <name>] \
+        [--hide header,hints,icon,appname,glyph,chip,footer]
         """
 
     /// Renders the demo. `arguments` are the words after `--render-demo`. Returns the exit status.
@@ -53,18 +54,18 @@ enum DemoRender {
             }
             layout = HopLayout(look: look)
         }
-        var content = sampleContent(
+        if let flag = arguments.firstIndex(of: "--hide") {
+            guard arguments.indices.contains(flag + 1),
+                  hide(arguments[flag + 1], in: &layout.parts) else {
+                print(usage)
+                return 2
+            }
+        }
+        let content = sampleContent(
             scope: scope,
             shortTitles: arguments.contains("--short-titles"),
             layout: layout
         )
-        if let flag = arguments.firstIndex(of: "--search") {
-            guard arguments.indices.contains(flag + 1) else {
-                print(usage)
-                return 2
-            }
-            content = searchContent(content, query: arguments[flag + 1])
-        }
         let size = HopPanelView.windowSize(for: content)
         let view = HopPanelView(frame: NSRect(origin: .zero, size: size))
         view.appearance = appearance
@@ -117,16 +118,22 @@ enum DemoRender {
         return bitmap
     }
 
-    /// The sample content filtered by `query`, as the app shows it while searching: rows that match, the best match
-    /// selected, and the query in the header.
-    static func searchContent(_ content: HopPanelContent, query: String) -> HopPanelContent {
-        let items = content.rows.map { SearchItem(title: $0.title, appName: $0.appName) }
-        var filtered = content
-        filtered.rows = WindowSearch.rank(query: query, items: items).map { content.rows[$0] }
-        filtered.searchQuery = query
-        filtered.selectedIndex = 0
-        filtered.message = filtered.rows.isEmpty ? "No matching windows" : nil
-        return filtered
+    /// Switches off the parts named in `list` (a comma list of header, hints, icon, appname, glyph, chip, footer).
+    /// Returns false when a name is not one of them, so the caller can print the usage.
+    static func hide(_ list: String, in parts: inout PanelLayout) -> Bool {
+        for name in list.split(separator: ",").map(String.init) {
+            switch name {
+            case "header": parts.showsHeader = false
+            case "hints": parts.showsHintLetters = false
+            case "icon": parts.showsAppIcon = false
+            case "appname": parts.showsAppName = false
+            case "glyph": parts.showsGlyph = false
+            case "chip": parts.showsScreenChip = false
+            case "footer": parts.showsKeyHints = false
+            default: return false
+            }
+        }
+        return true
     }
 
     /// The primary display: 1440x900 at the origin.

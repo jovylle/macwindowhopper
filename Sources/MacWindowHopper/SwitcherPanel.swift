@@ -11,11 +11,8 @@
 // - The window has no system shadow and a clear background. The view draws the solid panel and its shadow
 //   inside a margin, so only that shape is visible.
 // - Plain letter keys reach the panel only while it is key (sticky sessions). A letter becomes .hop, and the
-//   controller decides whether a row has that hint.
-// - While searching (isSearching, set by the controller), letters, digits and space become .typed with the
-//   key's character, so the query follows the layout the user types in. Option is allowed then: a held Option
-//   (a hold session that became sticky with "/") must not block typing. Command and Control still do not type.
-//   The hint letters use the physical key (HintAssigner), as before, and only outside search.
+//   controller decides whether a row has that hint (and whether Hint letters are on at all).
+// - The hint letters use the physical key (HintAssigner), so they work on any keyboard layout.
 // - Colors follow the window's effective appearance (light and dark), resolved each time the panel shows.
 
 import AppKit
@@ -27,8 +24,6 @@ final class SwitcherPanel: NSPanel {
     var onRowClick: ((Int) -> Void)?
     /// Called when a sticky panel loses key focus (the user clicked elsewhere); it cancels the session.
     var onResignKey: (() -> Void)?
-    /// True while the controller is searching. Set on every present, so keys match what is on screen.
-    var isSearching = false
 
     private static let fadeDuration: TimeInterval = 0.09
 
@@ -63,15 +58,6 @@ final class SwitcherPanel: NSPanel {
         let shift = event.modifierFlags.contains(.shift)
         if let command = SwitcherKey.command(keyCode: event.keyCode, shift: shift) {
             onCommand?(command)
-            return
-        }
-        if isSearching {
-            guard event.modifierFlags.intersection([.command, .control]).isEmpty,
-                  let character = event.charactersIgnoringModifiers?.first,
-                  WindowSearch.isTypeable(character) else {
-                return
-            }
-            onCommand?(.typed(character))
             return
         }
         // A plain letter (no Command, Option or Control) is a Hop Hints letter.

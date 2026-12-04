@@ -72,10 +72,6 @@ struct SwitcherSelectionTests {
         #expect(SwitcherKey.command(keyCode: 51, shift: true) == .quitApp)
     }
 
-    @Test func slashStartsSearch() {
-        #expect(SwitcherKey.command(keyCode: 44, shift: false) == .startSearch)
-    }
-
     @Test func upAndDownMoveTheSelection() {
         #expect(SwitcherKey.command(keyCode: 126, shift: false) == .previous)
         #expect(SwitcherKey.command(keyCode: 125, shift: false) == .next)

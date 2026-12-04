@@ -1,5 +1,5 @@
 // SettingsView.swift
-// The Settings form (SwiftUI): sections Look, General, Windows, Behavior and About, in a fixed 460 pt width. Every
+// The Settings form (SwiftUI): sections Look, Show, General, Windows, Behavior and About, in a fixed 460 pt width. Every
 // control writes straight to SettingsStore, so changes apply live. Standard controls only (Toggle, Picker, Stepper,
 // Menu), with the Hop Hints accent as the tint. The Look section (LookSection.swift) holds the look cards and the
 // Customize controls that used to be the Appearance section.
@@ -14,6 +14,8 @@
 // - Theme here is only the value; the panel applies it (SwitcherController). This window keeps the system look.
 // - Choosing a look sets theme, density, glyph and app name at once (AppSettings.applying). The Customize controls
 //   then change one value each; the look stays selected and the card says "Customized".
+// - The Show section toggles the parts of the panel. Presets never change them, so they do not mark the look Customized.
+//   The glyph and app name toggles are the same settings the look sets, so changing one does mark it Customized.
 
 import AppKit
 import MacWindowHopperCore
@@ -106,6 +108,18 @@ struct SettingsView: View {
     var body: some View {
         Form {
             LookSection(store: store)
+            Section("Show") {
+                Toggle("Header", isOn: store.binding(\.showHeader))
+                Toggle("Hint letters", isOn: store.binding(\.showHintLetters))
+                Toggle("App icon", isOn: store.binding(\.showAppIcon))
+                Toggle("App name", isOn: store.binding(\.showAppName))
+                Toggle("Position glyph", isOn: store.binding(\.showPositionGlyph))
+                Toggle("Screen number (all screens)", isOn: store.binding(\.showScreenChip))
+                Toggle("Key hints at the bottom", isOn: store.binding(\.showKeyHints))
+                Text("Everything here can be switched off. The window title is always shown.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Section("General") {
                 Toggle("Launch at login", isOn: launchAtLoginBinding)
                 if let loginError {

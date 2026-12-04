@@ -3,10 +3,11 @@
 // - Always on: Option+Shift+V (opens the sticky switcher, always Option), and Hold+Tab / Hold+Shift+Tab, where
 //   Hold is the Settings choice (Option by default, or Control). The Hold+Tab pair is the fallback for the event
 //   tap, which sees no keys while Secure Event Input is on.
-// - Session keys: Hold+Esc, Hold+Return, Hold+Left, Hold+Right, Hold+` , Hold+/ (search), Hold+Backspace (close
-//   window) and Hold+Shift+Backspace (quit app). Registered only while a hold session is pending or showing, and
-//   removed when it ends. They carry the same commands as the tap.
-//   Hop Hints add Hold+<letter> for the letters in use by the session's rows (setHoldKeysEnabled).
+// - Session keys: Hold+Esc, Hold+Return, Hold+Left, Hold+Right, Hold+` , Hold+Backspace (close window) and
+//   Hold+Shift+Backspace (quit app). Registered only while a hold session is pending or showing, and removed when it
+//   ends. They carry the same commands as the tap.
+//   Hop Hints add Hold+<letter> for the letters in use by the session's rows (setHoldKeysEnabled). The controller
+//   passes no letters when Hint letters are off.
 //
 // Gotchas:
 // - Changing the hold modifier (setHoldModifier) re-registers every key at once. Only a real change does it, so
@@ -64,7 +65,6 @@ final class HotKeyTrigger {
         (SwitcherKey.leftArrow, false),
         (SwitcherKey.rightArrow, false),
         (SwitcherKey.grave, false),
-        (SwitcherKey.slash, false),
         (SwitcherKey.backspace, false),
         (SwitcherKey.backspace, true),
     ]
@@ -197,7 +197,7 @@ final class HotKeyTrigger {
         ]
     }
 
-    /// Hold + Esc, Return, Left, Right, grave, slash, Backspace and Shift+Backspace: the keys a hold session needs.
+    /// Hold + Esc, Return, Left, Right, grave, Backspace and Shift+Backspace: the keys a hold session needs.
     /// Each maps to the command the event tap uses for the same key. Then Hold + each Hop Hints letter in `letters`.
     private func sessionBindings(letters: [Character]) -> [Binding] {
         let hold = holdModifier.carbonModifier

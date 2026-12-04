@@ -11,13 +11,12 @@
 // - Option release is read from flagsChanged. Without it a hold session would never end, so it is the
 //   one event this trigger cannot skip.
 // - Autorepeat Tab presses are swallowed and ignored, so holding Tab does not spin the selection.
-// - Option+letter is a Hop Hints jump only while a hold session runs and the letter is a listed row's hint. Any
-//   other Option+letter passes through unchanged, so it still types into the app underneath.
-// - Backspace (close), Shift+Backspace (quit app) and "/" (search) are session keys like the arrows, so during a
-//   hold session they are swallowed. Option+Backspace is therefore swallowed too while a hold session runs.
-//   "/" makes the session sticky; after that the keys are no longer swallowed and reach the panel.
-// - Up and Down are not swallowed during a hold session: they belong to the app underneath until search has the
-//   keyboard. The panel handles them once it is sticky.
+// - Option+letter is a Hop Hints jump only while a hold session runs, Hint letters are on, and the letter is a listed
+//   row's hint. Any other Option+letter passes through unchanged, so it still types into the app underneath.
+// - Backspace (close) and Shift+Backspace (quit app) are session keys like the arrows, so during a hold session
+//   they are swallowed. Option+Backspace is therefore swallowed too while a hold session runs.
+// - Up and Down are not swallowed during a hold session: they belong to the app underneath until the panel has the
+//   keyboard (a sticky session). The panel handles them once it is sticky.
 // - The hold key is the Settings choice (Option or Control). `holdModifier` is set by AppDelegate. A key press
 //   counts as a hold press only when the hold key is down and Command and the other hold key are not.
 // - Needs Accessibility. Without it the tap cannot be created; the health check retries every 2 s, so a

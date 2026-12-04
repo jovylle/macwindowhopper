@@ -18,7 +18,6 @@ Option+Tab that works while the key listener is blocked, and the Diagnostics win
 
 - Option+Tab switcher for the windows on the current screen (or all screens, in Settings).
 - Hop Hints: press a row's letter to jump to that window.
-- Search: press `/` and type to filter windows by title or app name.
 - Most recently used order, or grouped by app.
 - Close a window or quit its app from the list (Backspace and Shift+Backspace).
 - Settings window, URL scheme (`macwindowhopper://`), and a `--list` console command.
@@ -34,7 +33,6 @@ it there, not that the feature is missing. Projects change; check their pages be
 | | MacWindowHopper | [AltTab](https://github.com/lwouis/alt-tab-macos) | [DockDoor](https://github.com/ejbills/DockDoor) | [WindowHop](https://github.com/martonpaulo/windowhop) |
 |---|---|---|---|---|
 | Jump to a window by pressing a letter | Yes | Requested, open ([#210](https://github.com/lwouis/alt-tab-macos/issues/210)) | Not stated | Not stated |
-| Type to search windows | Yes (`/`) | Title keyword filter per app ([v11.11.0](https://github.com/lwouis/alt-tab-macos/releases/tag/v11.11.0)) | Yes in Option+Tab mode, requested for Command+Tab ([#1649](https://github.com/ejbills/DockDoor/issues/1649)) | No, titles are not searched |
 | Windows on other Spaces | No | Not stated | Yes | Yes, except Spaces not visited since launch |
 | Window previews | No | Not stated | Yes, live thumbnails | Optional, needs Screen Recording |
 | Minimized windows | Opt-in setting | Not stated | Yes, in previews | Off by default, setting |
@@ -129,25 +127,15 @@ Other links are ignored.
 
 | Key | While the switcher is open |
 | --- | --- |
-| Tab, Shift+Tab, `, Left, Right | Move the selection. Up and Down do the same in a sticky session and while searching. In a hold session Up and Down reach the app underneath. |
-| Return | Switch to the selected window. While searching, switch to the selected result (none: nothing happens). |
-| Esc | Cancel. While searching, the first Esc leaves search and restores the full list; the second Esc cancels. |
-| Letter | Hop Hints: jump to that row's letter and switch (see Hint letters). |
-| Backspace | Close the selected window: its close button is pressed, and the app decides about unsaved changes. No confirmation. The session stays open and the list is read again. While searching, Backspace deletes a character of the query instead. |
+| Tab, Shift+Tab, `, Left, Right | Move the selection. Up and Down do the same in a sticky session. In a hold session Up and Down reach the app underneath. |
+| Return | Switch to the selected window. |
+| Esc | Cancel the session. There is no on-screen hint for it. |
+| Letter | Hop Hints: jump to that row's letter and switch (see Hint letters). Off when Hint letters are off in Settings. |
+| Backspace | Close the selected window: its close button is pressed, and the app decides about unsaved changes. No confirmation. The session stays open and the list is read again. |
 | Shift+Backspace | Quit the selected window's app (a normal quit request, not a force quit). The session stays open. |
-| / | Start search. In a hold session this makes the session sticky: releasing Option no longer switches, and the panel takes the keyboard. |
-| Letters, digits, space (while searching) | Type into the query. |
 
-The footer lists the keys: `⇥ next   letter hops   / search   ⌫ close   ⇧⌫ quit   ⎋ cancel`. A window that has no
-close button shows "This window cannot be closed" for 1.5 s.
-
-### Search
-
-Press `/` to type a filter. Matching ignores case and accents (`cafe` finds `Café`). The query is split on spaces, and
-every word must appear in the window title or in the app name. Results are ranked: a title or app name that starts with
-the first word comes first, then a word that starts a word inside them, then any other match. Ties keep the recency
-order. Up and Down (or Tab and Shift+Tab) move through the results, Return switches to the selected one, and the
-first Esc goes back to the full list.
+The footer lists the keys: `⇥ next   letter hops   ⌫ close   ⇧⌫ quit`. Key hints can be switched off in Settings (Show).
+A window that has no close button shows "This window cannot be closed" for 1.5 s.
 
 ### Hint letters (Hop Hints)
 
@@ -160,6 +148,8 @@ Every row shows a hint letter in a keycap. Press the letter to jump to that wind
 - **Sticky session** (menu item, Option+Shift+V, URL): the panel has the keyboard, so press the plain letter.
 - The letters are physical key positions on a US keyboard layout. On another layout the keycap shows the letter
   of the same key, which may not be the character that layout prints.
+- **Hint letters off** (Settings > Show): no keycaps are drawn, no letters are registered, and Option+letter and
+  plain letters do nothing in the switcher. Option+letter then reaches the app underneath, as it does with no switcher.
 
 ### Option+Tab: two paths
 
@@ -185,7 +175,7 @@ applies to the next switcher session. Settings are stored in UserDefaults under 
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Look | Hop | Picks one of six looks (see Looks). Choosing a look sets Theme, Row density, Show position glyph and Show app name. Under Customize, change one of them; the card then says "Customized", and "Reset to preset" puts the look's values back. |
+| Look | Hop | Picks one of six looks (see Looks). Choosing a look sets Theme, Row density, Show position glyph and Show app name. Under Customize, change Theme or Row density, or change a Show position glyph or Show app name toggle; the card then says "Customized", and "Reset to preset" puts the look's values back. Show toggles other than these two never change with a look. |
 | Launch at login | off | Starts the app at login (SMAppService). An error is shown inline. |
 | Show menu bar icon | on | Hides the menu bar item. Then open Settings with `macwindowhopper://settings` or by launching the app again. |
 | Include minimized windows | off | Lists minimized windows too. |
@@ -198,8 +188,16 @@ applies to the next switcher session. Settings are stored in UserDefaults under 
 | Hold key | Option | Option or Control. It starts and holds the switcher (Hold+Tab, Hold+letter). Option+Shift+V always opens it. |
 | Theme | System | System, Dark or Light. Applies to the switcher panel only. |
 | Row density | Regular | Regular (44 pt rows) or Compact (36 pt rows). |
-| Show position glyph | on | Shows the small screen diagram on each row. |
-| Show app name | on | Shows the app name under each window title. |
+| Show: Header | on | The "HOP" line with the screen name and window count. Off removes the row, and the panel gets shorter. |
+| Show: Hint letters | on | The keycap letters. Off also turns off jump-by-letter (see Hint letters). |
+| Show: App icon | on | The app icon on each row. |
+| Show: App name | on | Shows the app name under each window title. |
+| Show: Position glyph | on | Shows the small screen diagram on each row. |
+| Show: Screen number (all screens) | on | The screen-number chip on each row, when All screens lists more than one screen. |
+| Show: Key hints at the bottom | on | The footer line of key hints. Off removes the footer; a notice still shows there. |
+
+The Show toggles sit in their own section under the look cards. Everything there can be switched off; the window title is
+always shown. The footer also shows a notice, and the Accessibility note when there are no windows, even with Key hints off.
 
 The About section shows the name, the version from the app's Info.plist, and the repository URL (as plain text).
 
@@ -386,7 +384,7 @@ version, and the Carbon hotkey assumption under Triggers is wrong.
   Mac. If that fallback fails, the menu item and Option+Shift+V still open the switcher, and the Diagnostics
   lines show which path is down.
 - **Option+Backspace swallowed during a hold session:** while a hold session runs, Backspace (close), Shift+Backspace
-  (quit app) and `/` (search) are taken by the switcher, with or without Option. Option+Backspace therefore does not
+  (quit app) are taken by the switcher, with or without Option. Option+Backspace therefore does not
   reach the app underneath until the session ends.
 - **Hotkey autorepeat:** the Carbon hotkey is assumed to fire once per key press, not on autorepeat. If it
   repeats, holding Tab under Secure Event Input would move the selection too fast. Not verified.
@@ -409,12 +407,13 @@ exits. It shows no UI and changes nothing. Run it from the build output:
 
 Each line names its window's screen (`screen 1`, `screen 2`, ...; `screen none` when the window is on no screen).
 
-`MacWindowHopper --render-demo <output.png> [--dark|--light] [--screens all|current] [--short-titles]` draws the Hop
-Hints panel with fake windows into a 2x PNG, so the design can be reviewed without a real desktop. It reads no windows
-and takes no screenshot. `--screens all` draws rows from two fake screens with their screen chips. `--short-titles`
+`MacWindowHopper --render-demo <output.png> [--dark|--light] [--screens all|current] [--short-titles] [--preset <name>] [--hide <parts>]`
+draws the Hop Hints panel with fake windows into a 2x PNG, so the design can be reviewed without a real desktop. It reads
+no windows and takes no screenshot. `--screens all` draws rows from two fake screens with their screen chips. `--short-titles`
 draws three short titles, so the panel is at its 420 pt minimum width (use it to check the footer fits).
-Add `--search <query>` to draw the search state with the fake windows filtered by that query, for example
-`--render-demo out.png --search "des"`.
+`--hide` switches parts off, the same parts as the Show settings: a comma list of `header`, `hints`, `icon`, `appname`,
+`glyph`, `chip` and `footer`. The title is always drawn. For example `--render-demo out.png --hide header,hints,icon,appname,glyph,chip,footer`
+draws the title only.
 
 `MacWindowHopper --diagnose` prints the Diagnostics findings and the one-line context for the process that runs it,
 then exits 0. It checks Accessibility, Secure Event Input (and who holds it), the windows the switcher would list, and
@@ -458,6 +457,10 @@ Made with fake data by `scripts/capture-demo-screenshots.sh`; nothing here is a 
 | Diagnostics, healthy | Diagnostics, Secure Event Input |
 | --- | --- |
 | ![Diagnostics, healthy](assets/screenshots/diagnostics.png) | ![Diagnostics, Secure Event Input](assets/screenshots/diagnostics-secure-input.png) |
+
+| Every part off except the title, dark |
+| --- |
+| ![Title only, dark](assets/screenshots/trim-minimal.png) |
 
 ## Build and check
 
