@@ -6,8 +6,8 @@
 // - The delegate is a top-level constant on purpose: NSApplication holds its delegate weakly.
 // - LSUIElement in Info.plist does the same for the .app; setting the policy here also covers `swift run`.
 // - The --list check must stay above NSApplication.shared: starting the app would create the UI and triggers.
-// - `--render-demo <png> [--dark|--light]` (DemoRender.swift) is checked here too, for the same reason. It draws
-//   fake windows to a PNG, reads no windows and never starts the app.
+// - `--render-demo <png> [--dark|--light] [--search <query>]` (DemoRender.swift) is checked here too, for the
+//   same reason. It draws fake windows to a PNG, reads no windows and never starts the app.
 // - `--render-demo-settings <png> [--dark|--light]` (DemoSettingsRender.swift) renders the Settings form with the
 //   default values, the same way. It reads no preferences and no running apps.
 
