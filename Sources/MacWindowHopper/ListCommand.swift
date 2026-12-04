@@ -28,8 +28,13 @@ enum ListCommand {
             print("No screen found.")
             return 1
         }
+        print(report(windows: WindowProvider.snapshot(), screen: screen, all: all))
+        return 0
+    }
+
+    /// The text `--list` prints: a header line, then one line per window (every window when `all` is true).
+    static func report(windows: [SwitchableWindow], screen: NSScreen, all: Bool) -> String {
         let ownProcessID = WindowProvider.ownProcessID
-        let windows = WindowProvider.snapshot()
         var listedCount = 0
         var lines: [String] = []
 
@@ -47,9 +52,8 @@ enum ListCommand {
             lines.append("\(status) | \(window.appName) | \(oneLine(candidate.title)) | window \(candidate.id) | \(describe(candidate.frame))")
         }
 
-        print("screen \(describe(screen.frame)) (under the pointer); listed \(listedCount) of \(windows.count) windows")
-        lines.forEach { print($0) }
-        return 0
+        let header = "screen \(describe(screen.frame)) (under the pointer); listed \(listedCount) of \(windows.count) windows"
+        return ([header] + lines).joined(separator: "\n")
     }
 
     private static func describe(_ frame: CGRect) -> String {

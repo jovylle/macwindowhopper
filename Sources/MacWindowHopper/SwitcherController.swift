@@ -243,6 +243,7 @@ final class SwitcherController: HoldInput {
             return
         }
         listingScreen = screen
+        DebugLog.writeLastList(ListCommand.report(windows: snapshot, screen: screen, all: true))
         guard AXIsProcessTrusted() else {
             windows = []
             message = "Grant Accessibility to list windows"
