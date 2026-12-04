@@ -10,6 +10,7 @@
 //   events to it.
 // - The hold session's own Option+key hotkeys are added and removed by the controller's session callback, so
 //   they are wired here once and never registered directly.
+// - The first launch ever opens Settings once (mwh.firstRunShown), because the menu bar item is easy to miss.
 // - When Accessibility is granted while the app runs, the app relaunches itself once (relaunchIfGrantArrived):
 //   a process that gained trust mid-run can read incomplete window lists until it restarts.
 // - The URL scheme is macwindowhopper://switch (host "switch"), macwindowhopper://settings (host "settings"),
@@ -87,6 +88,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil
         )
         refreshStatus()
+        showSettingsOnFirstRun()
+    }
+
+    /// The menu bar item is easy to miss, so the very first launch opens Settings once. Later launches stay quiet.
+    private func showSettingsOnFirstRun() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: SettingsKey.firstRunShown) else { return }
+        defaults.set(true, forKey: SettingsKey.firstRunShown)
+        openSettings()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

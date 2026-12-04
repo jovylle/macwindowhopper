@@ -23,6 +23,7 @@ import ServiceManagement
 /// Every UserDefaults key the app uses. Keys are prefixed "mwh." and must not be renamed once shipped.
 enum SettingsKey {
     static let launchAtLogin = "mwh.launchAtLogin"
+    static let firstRunShown = "mwh.firstRunShown"
     static let showMenuBarIcon = "mwh.showMenuBarIcon"
     static let includeMinimized = "mwh.includeMinimized"
     static let includeHidden = "mwh.includeHidden"
