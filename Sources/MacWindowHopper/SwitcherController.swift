@@ -233,17 +233,19 @@ final class SwitcherController: HoldInput {
             mru.prune(keeping: Set(snapshot.map { $0.candidate.id }))
         }
 
-        guard AXIsProcessTrusted() else {
-            windows = []
-            message = "Grant Accessibility to list windows"
-            return
-        }
+        // The screen is set before the trust check so the panel can still show the "grant Accessibility"
+        // message. Without a screen, showPanel draws nothing and every trigger looks dead.
         guard let screen = screenUnderPointer() else {
             windows = []
             message = "No screen found"
             return
         }
         listingScreen = screen
+        guard AXIsProcessTrusted() else {
+            windows = []
+            message = "Grant Accessibility to list windows"
+            return
+        }
         let listed = WindowFilter.listed(
             snapshot.map(\.candidate),
             onScreen: screen.frame,
