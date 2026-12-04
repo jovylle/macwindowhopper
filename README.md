@@ -179,7 +179,8 @@ This fallback is designed but **not verified on a real Mac yet**; use the manual
 
 ## Settings
 
-Open them from the menu bar item (Settings..., Command-comma), or with `macwindowhopper://settings`. Every change
+Open them from the menu bar item (Settings..., Command-comma), with `macwindowhopper://settings`, or by launching the app
+again while it runs. The very first launch opens them once. Every change
 applies to the next switcher session. Settings are stored in UserDefaults under keys prefixed `mwh.`.
 
 | Setting | Default | What it does |
