@@ -10,6 +10,8 @@
 //   events to it.
 // - The hold session's own Option+key hotkeys are added and removed by the controller's session callback, so
 //   they are wired here once and never registered directly.
+// - When Accessibility is granted while the app runs, the app relaunches itself once (relaunchIfGrantArrived):
+//   a process that gained trust mid-run can read incomplete window lists until it restarts.
 // - The URL scheme is macwindowhopper://switch (host "switch"), macwindowhopper://settings (host "settings"),
 //   macwindowhopper://diagnostics (host "diagnostics") and macwindowhopper://report (host "report"). Other URLs are ignored.
 // - The report window reads its endpoint from Info.plist once, when it is first made (ReportConfig.swift). Nothing is sent
@@ -143,7 +145,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshStatus()
     }
 
+    /// Whether Accessibility was already granted when this process started.
+    private let trustedAtLaunch = AXIsProcessTrusted()
+    private var relaunching = false
+
+    /// macOS can hand a process incomplete Accessibility data (some apps' windows missing) when the grant arrives
+    /// while it is running. A fresh process reads everything, so the app starts itself again once, only for this case.
+    private func relaunchIfGrantArrived() {
+        guard !trustedAtLaunch, !relaunching, AXIsProcessTrusted() else { return }
+        relaunching = true
+        let bundlePath = Bundle.main.bundlePath
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.arguments = ["-c", "sleep 1; /usr/bin/open -n \"$0\"", bundlePath]
+        do {
+            try helper.run()
+            NSApp.terminate(nil)
+        } catch {
+            relaunching = false
+        }
+    }
+
     private func refreshStatus() {
+        relaunchIfGrantArrived()
         statusMenu.update(
             accessibilityTrusted: AXIsProcessTrusted(),
             tapActive: eventTap.isActive,
