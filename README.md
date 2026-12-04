@@ -32,6 +32,18 @@ Any one of these opens the switcher. They work independently.
 
 Clicking a row switches to it.
 
+### URL scheme
+
+Each link opens the app's action. Run `open "<link>"` in a terminal, or use it from a Shortcut.
+
+| Link | What it does |
+| --- | --- |
+| `macwindowhopper://switch` | Opens the switcher. |
+| `macwindowhopper://settings` | Opens Settings. |
+| `macwindowhopper://diagnostics` | Opens the Diagnostics window. |
+
+Other links are ignored.
+
 ### Keys
 
 | Key | While the switcher is open |
@@ -175,6 +187,29 @@ The menu shows:
 The event tap is checked every 2 seconds and rebuilt when macOS turned it off. It is also rebuilt after sleep
 and after display changes.
 
+### Diagnostics window
+
+Open it from the menu bar item (Diagnostics...), with `macwindowhopper://diagnostics`, or from a terminal with
+`--diagnose` (see Debugging). It is 480 pt wide and reads the state again once a second while it is open.
+
+- **Verdict:** a dot and one line: everything works, it works with a warning, or part of the switcher will not work.
+- **Findings:** one per problem, most urgent first, in plain words with what to do. When nothing is wrong, one green
+  finding. The rules:
+  - Accessibility not granted: problem. Windows cannot be listed.
+  - Another app has Secure Event Input on: warning, with the app's name when it is known. It becomes a problem when
+    the Option+Tab hotkey fallback failed or another app owns Option+Tab, because then Option+Tab does nothing.
+  - Another app uses Option+Tab: problem. Quit it, or use Option+Shift+V.
+  - The event tap is not running and Secure Event Input is off: warning. Use Re-arm triggers.
+- **Check your shortcut:** turn on "Test Option+Tab", then press Option+Tab. While the box is on and the window is
+  open, Option+Tab is counted here and does not open the switcher. The window shows the counts for the key listener
+  (event tap) and for the hotkey fallback, with a check mark once a press is seen. Option+Shift+V still opens the
+  switcher. Closing the window turns the test off. Reset counts sets the counts back to zero.
+- **Buttons:** Re-arm triggers. Open Accessibility settings (opens the pane only). Copy diagnostics (puts one line on
+  the clipboard: app and macOS versions, the state of each check, the window counts and the rejection reasons; no
+  window titles, no file paths). Close.
+
+Preview it without a desktop: `MacWindowHopper --render-demo-diagnostics out.png [--secure-input]`.
+
 ## Debugging
 
 `MacWindowHopper --list` prints the windows the switcher would list for the screen under the pointer, then
@@ -194,6 +229,20 @@ and takes no screenshot. `--screens all` draws rows from two fake screens with t
 draws three short titles, so the panel is at its 420 pt minimum width (use it to check the footer fits).
 Add `--search <query>` to draw the search state with the fake windows filtered by that query, for example
 `--render-demo out.png --search "des"`.
+
+`MacWindowHopper --diagnose` prints the Diagnostics findings and the one-line context for the process that runs it,
+then exits 0. It checks Accessibility, Secure Event Input (and who holds it), the windows the switcher would list, and
+the app and macOS versions. It prints no window titles. The event tap and the hotkeys run only inside the app, so
+this command reports them as not running; read them from the Diagnostics window. Without Accessibility for the
+process that runs it, the command prints the same one line as `--list` and exits 1.
+
+```sh
+.build/release/MacWindowHopper --diagnose
+```
+
+`MacWindowHopper --render-demo-diagnostics <output.png> [--secure-input]` draws the Diagnostics window with fixed
+values into a 2x PNG. The default is a healthy Mac. `--secure-input` shows Secure Event Input held by Terminal, with
+the hotkey fallback seen three times.
 
 Each line of `--all` starts with `LISTED` or `REJECTED <reason>`. The reason is the first rule that dropped the
 window: `own-window`, `system-app`, `excluded-app`, `minimized`, `app-hidden`, `not-on-screen-now`,
@@ -233,7 +282,7 @@ version, and the Carbon hotkey assumption under Triggers is wrong.
   and the menu says `taken by another app`.
 - **Hotkey autorepeat:** the Carbon hotkey is assumed to fire once per key press, not on autorepeat. If it
   repeats, holding Tab under Secure Event Input would move the selection too fast. Not verified.
-- **No settings window, no log file, no Trigger test screen yet.**
+- **No log file yet.** The Diagnostics window's shortcut check counts presses only while it is open, and nothing is saved.
 - Raising uses public Accessibility calls only. Some apps ignore AXRaise.
 
 ## Layout

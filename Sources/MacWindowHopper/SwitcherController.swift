@@ -34,6 +34,8 @@
 // - The MRU order is updated when an app activates (its focused window) and when we raise a window.
 //   Never sort by CG z-order here. The "by app" order (Settings) regroups that MRU order (AppGrouping).
 // - Our own windows are never listed, and the switcher never reacts to system windows.
+// - While the Diagnostics "Test Option+Tab" box is on (TriggerStats.isChecking), holdTab returns at once. The trigger
+//   counts the press and the switcher does not open. Option+Shift+V and the menu still open it. Nothing else changes.
 
 import AppKit
 import MacWindowHopperCore
@@ -50,6 +52,8 @@ final class SwitcherController: HoldInput {
     }
 
     private let settings: SettingsStore
+    /// Read only: holdTab does nothing while a Diagnostics shortcut check runs (TriggerStats.isChecking).
+    private let checks: TriggerStats
     /// The settings copied at the start of the current session (or the defaults while idle).
     private var session = AppSettings.defaults
     private var phase: Phase = .idle
@@ -84,8 +88,9 @@ final class SwitcherController: HoldInput {
     /// false and no letters when it ends, so the hotkey trigger can register the keys the session needs.
     var onHoldSessionChanged: ((Bool, [Character]) -> Void)?
 
-    init(settings: SettingsStore) {
+    init(settings: SettingsStore, checks: TriggerStats) {
         self.settings = settings
+        self.checks = checks
         panel.onCommand = { [weak self] command in self?.handle(command) }
         panel.onRowClick = { [weak self] index in self?.commit(index: index) }
         panel.onResignKey = { [weak self] in self?.cancelSticky() }
@@ -120,6 +125,8 @@ final class SwitcherController: HoldInput {
 
     /// Option+Tab (shift = Option+Shift+Tab). Starts a hold session, or moves the selection in one.
     func holdTab(shift: Bool) {
+        // A Diagnostics shortcut check: the trigger has already counted this press, so the switcher stays closed.
+        guard !checks.isChecking else { return }
         let started = ProcessInfo.processInfo.systemUptime
         // The event tap and the Carbon hotkey can both report one press. Only the first one counts.
         guard tabDeduper.accept(at: started) else { return }
