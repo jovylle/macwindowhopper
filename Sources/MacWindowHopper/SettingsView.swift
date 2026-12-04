@@ -1,7 +1,8 @@
 // SettingsView.swift
-// The Settings form (SwiftUI): sections General, Windows, Behavior, Appearance and About, in a fixed 460 pt
-// width. Every control writes straight to SettingsStore, so changes apply live. Standard controls only (Toggle,
-// Picker, Stepper, Menu), with the Hop Hints accent as the tint.
+// The Settings form (SwiftUI): sections Look, General, Windows, Behavior and About, in a fixed 460 pt width. Every
+// control writes straight to SettingsStore, so changes apply live. Standard controls only (Toggle, Picker, Stepper,
+// Menu), with the Hop Hints accent as the tint. The Look section (LookSection.swift) holds the look cards and the
+// Customize controls that used to be the Appearance section.
 //
 // Gotchas:
 // - Launch at login is SMAppService, not UserDefaults. A failed register or unregister shows its text inline and
@@ -11,6 +12,8 @@
 // - "Add app..." lists running regular apps that are not excluded yet, read when the menu is built. The render
 //   demo passes an empty list, so it reads no running apps.
 // - Theme here is only the value; the panel applies it (SwitcherController). This window keeps the system look.
+// - Choosing a look sets theme, density, glyph and app name at once (AppSettings.applying). The Customize controls
+//   then change one value each; the look stays selected and the card says "Customized".
 
 import AppKit
 import MacWindowHopperCore
@@ -102,6 +105,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            LookSection(store: store)
             Section("General") {
                 Toggle("Launch at login", isOn: launchAtLoginBinding)
                 if let loginError {
@@ -146,20 +150,6 @@ struct SettingsView: View {
                 Text("Option+Shift+V always opens the switcher.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            }
-            Section("Appearance") {
-                Picker("Theme", selection: store.binding(\.theme)) {
-                    ForEach(AppSettings.Theme.allCases, id: \.self) { theme in
-                        Text(theme.title).tag(theme)
-                    }
-                }
-                Picker("Row density", selection: store.binding(\.density)) {
-                    ForEach(AppSettings.Density.allCases, id: \.self) { density in
-                        Text(density.title).tag(density)
-                    }
-                }
-                Toggle("Show position glyph", isOn: store.binding(\.showPositionGlyph))
-                Toggle("Show app name", isOn: store.binding(\.showAppName))
             }
             Section("About") {
                 LabeledContent("Name", value: AppInfo.displayName)

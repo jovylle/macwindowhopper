@@ -11,6 +11,9 @@
 // - Raw values of the enums are stored in UserDefaults and in JSON. Do not rename them.
 // - The defaults are the out-of-the-box behavior. With defaults, WindowFilterOptions and the switcher behave
 //   exactly as they did before settings existed (see AppSettingsTests).
+// - lookPreset defaults to hop when it is missing, so an existing user keeps their theme, density and toggles and
+//   reads as Hop. isCustomized is computed from them; nothing is migrated or rewritten.
+// - applying(_:) sets the four appearance fields from the preset. The individual fields stay editable afterwards.
 
 public struct AppSettings: Equatable, Codable, Sendable {
     public enum WindowOrder: String, Codable, CaseIterable, Sendable {
@@ -74,6 +77,9 @@ public struct AppSettings: Equatable, Codable, Sendable {
     public var holdModifier: HoldModifier
 
     // Appearance
+    /// The look the user picked. Choosing it sets theme, density, showPositionGlyph and showAppName (`applying`).
+    /// Editing one of those afterwards keeps this value and makes `isCustomized` true.
+    public var lookPreset: LookPreset
     public var theme: Theme
     public var density: Density
     public var showPositionGlyph: Bool
@@ -90,6 +96,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
         order: WindowOrder = .recentlyUsed,
         showDelayMilliseconds: Int = AppSettings.defaultShowDelayMilliseconds,
         holdModifier: HoldModifier = .option,
+        lookPreset: LookPreset = LookPreset.defaultPreset,
         theme: Theme = .system,
         density: Density = .regular,
         showPositionGlyph: Bool = true,
@@ -105,10 +112,34 @@ public struct AppSettings: Equatable, Codable, Sendable {
         self.order = order
         self.showDelayMilliseconds = Self.clampDelay(showDelayMilliseconds)
         self.holdModifier = holdModifier
+        self.lookPreset = lookPreset
         self.theme = theme
         self.density = density
         self.showPositionGlyph = showPositionGlyph
         self.showAppName = showAppName
+    }
+
+    /// True when the appearance values differ from the selected look's definition: the user changed one of them
+    /// after picking the look. Computed, never stored. A user with no stored look reads as Hop, so a stored theme
+    /// or density that differs from Hop counts as customized, and their values are kept as they were.
+    public var isCustomized: Bool {
+        let definition = lookPreset.definition
+        return theme != definition.theme
+            || density != definition.density
+            || showPositionGlyph != definition.showPositionGlyph
+            || showAppName != definition.showAppName
+    }
+
+    /// A copy with `preset` selected and its theme, density, glyph and app name applied. Every other field is kept.
+    public func applying(_ preset: LookPreset) -> AppSettings {
+        let definition = preset.definition
+        var next = self
+        next.lookPreset = preset
+        next.theme = definition.theme
+        next.density = definition.density
+        next.showPositionGlyph = definition.showPositionGlyph
+        next.showAppName = definition.showAppName
+        return next
     }
 
     /// The window filter settings this value implies. Everything else in WindowFilterOptions keeps its default.
@@ -133,7 +164,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
         case launchAtLogin, showMenuBarIcon
         case includeMinimized, includeHidden, includeFullscreen, screenScope, excludedBundleIDs, order
         case showDelayMilliseconds, holdModifier
-        case theme, density, showPositionGlyph, showAppName
+        case lookPreset, theme, density, showPositionGlyph, showAppName
     }
 
     /// Reads each field on its own. A field that is missing, of the wrong type, or has an unknown raw value
@@ -154,6 +185,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
             showDelayMilliseconds: Self.value(Int.self, .showDelayMilliseconds, in: container)
                 ?? fallback.showDelayMilliseconds,
             holdModifier: Self.enumValue(HoldModifier.self, .holdModifier, in: container) ?? fallback.holdModifier,
+            lookPreset: Self.enumValue(LookPreset.self, .lookPreset, in: container) ?? fallback.lookPreset,
             theme: Self.enumValue(Theme.self, .theme, in: container) ?? fallback.theme,
             density: Self.enumValue(Density.self, .density, in: container) ?? fallback.density,
             showPositionGlyph: Self.value(Bool.self, .showPositionGlyph, in: container)

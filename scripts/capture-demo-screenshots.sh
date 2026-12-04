@@ -19,6 +19,11 @@ mkdir -p "$OUT"
 "$BIN" --render-demo "$OUT/hop-hints-light.png" --light
 "$BIN" --render-demo-settings "$OUT/settings-dark.png" --dark
 "$BIN" --render-demo-settings "$OUT/settings-light.png" --light
+"$BIN" --render-demo-settings "$OUT/look-dark.png" --section look --dark
+"$BIN" --render-demo-settings "$OUT/look-light.png" --section look --light
+for preset in hop compact mono ocean paper neon; do
+    "$BIN" --render-demo "$OUT/preset-$preset-dark.png" --preset "$preset" --dark
+done
 "$BIN" --render-demo-diagnostics "$OUT/diagnostics.png"
 "$BIN" --render-demo-diagnostics "$OUT/diagnostics-secure-input.png" --secure-input
 "$BIN" --render-demo-report "$OUT/report.png"

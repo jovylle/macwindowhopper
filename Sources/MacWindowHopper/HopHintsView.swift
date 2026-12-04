@@ -8,7 +8,12 @@
 //   non-flipped view, because WindowGlyph works in Cocoa coordinates (y grows upward).
 // - There is no system shadow and no vibrancy. The panel draws its own shadow inside a margin, so the window
 //   edge does not cut it off. The margin is part of the window size (windowSize(for:)).
-// - Colors come from HopPalette, picked from the appearance that is passed in. The values are the design spec's.
+// - Colors come from the look (HopLayout.look, a LookPreset): HopPalette picks the dark or light side of its palette
+//   from the appearance that is passed in. The default look (hop) is the design spec's original values.
+// - The look also sets the hint style (keycap or plain letter), the selected-row style (bar or pill) and the panel's
+//   corner radius. The row fill and the keycap letter use the look's values; the layout code does not change.
+// - The panel keeps the default look's drawing exactly: the same rects, alphas and fonts (checked by the --render-demo
+//   hash in the README workflow).
 // - Titles are one line and truncate at the tail. A newline in a title becomes a space.
 // - At most 9 rows show. The visible page follows the selection (ListViewport), and it moves only when the
 //   selection leaves it.
@@ -45,7 +50,6 @@ enum HopMetrics {
     static let rowSpacing: CGFloat = 2
     static let maxVisibleRows = 9
     static let messageHeight: CGFloat = 64
-    static let cornerRadius: CGFloat = 14
     /// Width taken by the keycap, icon, gaps and glyph, so the title gets the rest of the panel.
     static let chromeWidth: CGFloat = 158
     static let keycapSize: CGFloat = 24
@@ -58,6 +62,8 @@ enum HopMetrics {
     static let selectionBarWidth: CGFloat = 3
     static let accentFillAlpha: CGFloat = 0.85
     static let selectionFillAlpha: CGFloat = 0.14
+    /// The fill of a selected row in the pill style (LookPreset.RowStyle.pill).
+    static let pillFillAlpha: CGFloat = 0.18
 }
 
 enum HopFonts {
@@ -75,48 +81,75 @@ enum HopFonts {
     }
 }
 
-/// The colors of one appearance. Hex values come from the Hop Hints design spec.
+/// The colors of one look in one appearance. Built from the look's palette (LookPreset.Palette), in sRGB.
 struct HopPalette {
     let background: NSColor
     let text: NSColor
     let secondary: NSColor
+    /// The hairline: the keycap outline and the panel edge.
     let border: NSColor
     let accent: NSColor
     /// The letter on the selected keycap (the keycap is filled with the accent).
     let keycapText: NSColor
 
-    static let dark = HopPalette(
-        background: NSColor(hopHex: 0x15130F),
-        text: NSColor(hopHex: 0xF2EDE3),
-        secondary: NSColor(hopHex: 0xA39E92),
-        border: NSColor(hopHex: 0x2B2822),
-        accent: NSColor(hopHex: 0xF2A33A),
-        keycapText: NSColor(hopHex: 0x15130F)
-    )
+    /// The hop look in dark appearance: the default before any panel is configured.
+    static let dark = HopPalette(LookPreset.hop.palette.dark)
 
-    static let light = HopPalette(
-        background: NSColor(hopHex: 0xF6F1E7),
-        text: NSColor(hopHex: 0x1B1A17),
-        secondary: NSColor(hopHex: 0x6F6A5E),
-        border: NSColor(hopHex: 0xDDD5C5),
-        accent: NSColor(hopHex: 0xC77A12),
-        keycapText: NSColor(hopHex: 0x1B1A17)
-    )
+    init(_ colors: LookPreset.Palette.Colors) {
+        background = NSColor(hopHex: colors.background)
+        text = NSColor(hopHex: colors.text)
+        secondary = NSColor(hopHex: colors.secondaryText)
+        border = NSColor(hopHex: colors.hairline)
+        accent = NSColor(hopHex: colors.accent)
+        keycapText = NSColor(hopHex: colors.accentText)
+    }
 
-    static func matching(_ appearance: NSAppearance) -> HopPalette {
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+    /// The palette of `look` for the dark or light side, picked from `appearance`.
+    static func matching(_ appearance: NSAppearance, look: LookPreset) -> HopPalette {
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return HopPalette(isDark ? look.palette.dark : look.palette.light)
     }
 }
 
-/// How each row is laid out: density, and whether the position glyph and the app name show. The defaults are the
-/// original layout.
+/// How each row is laid out: density, whether the position glyph and the app name show, and the look's drawing
+/// style. The defaults (hop) are the original layout.
 struct HopLayout: Equatable {
     var density: AppSettings.Density = .regular
     var showsGlyph = true
     var showsAppName = true
+    /// The look: its palette, hint style, row style and corner radius.
+    var look: LookPreset = LookPreset.defaultPreset
+
+    init(
+        density: AppSettings.Density = .regular,
+        showsGlyph: Bool = true,
+        showsAppName: Bool = true,
+        look: LookPreset = LookPreset.defaultPreset
+    ) {
+        self.density = density
+        self.showsGlyph = showsGlyph
+        self.showsAppName = showsAppName
+        self.look = look
+    }
+
+    /// The layout a look draws with: its density, glyph and app name. The settings can still override them.
+    init(look: LookPreset) {
+        let definition = look.definition
+        self.init(
+            density: definition.density,
+            showsGlyph: definition.showPositionGlyph,
+            showsAppName: definition.showAppName,
+            look: look
+        )
+    }
 
     var rowHeight: CGFloat {
         density == .compact ? HopMetrics.compactRowHeight : HopMetrics.regularRowHeight
+    }
+
+    /// The panel's corner radius, from the look.
+    var cornerRadius: CGFloat {
+        look.definition.cornerRadius
     }
 }
 
@@ -247,7 +280,7 @@ final class HopPanelView: NSView {
     /// Shows `content`, using the palette of `appearance`.
     func configure(_ content: HopPanelContent, appearance: NSAppearance) {
         self.content = content
-        palette = HopPalette.matching(appearance)
+        palette = HopPalette.matching(appearance, look: content.layout.look)
         viewportStart = ListViewport.start(
             count: content.rows.count,
             selected: content.selectedIndex,
@@ -278,7 +311,7 @@ final class HopPanelView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        palette = HopPalette.matching(effectiveAppearance)
+        palette = HopPalette.matching(effectiveAppearance, look: content.layout.look)
         for row in rowViews {
             row.palette = palette
         }
@@ -348,13 +381,14 @@ final class HopPanelView: NSView {
         shadow.shadowOffset = NSSize(width: 0, height: -8)
         shadow.set()
         palette.background.setFill()
-        NSBezierPath(roundedRect: panel, xRadius: HopMetrics.cornerRadius, yRadius: HopMetrics.cornerRadius).fill()
+        let radius = content.layout.cornerRadius
+        NSBezierPath(roundedRect: panel, xRadius: radius, yRadius: radius).fill()
         NSGraphicsContext.restoreGraphicsState()
 
         let edge = NSBezierPath(
             roundedRect: panel.insetBy(dx: 0.5, dy: 0.5),
-            xRadius: HopMetrics.cornerRadius - 0.5,
-            yRadius: HopMetrics.cornerRadius - 0.5
+            xRadius: radius - 0.5,
+            yRadius: radius - 0.5
         )
         edge.lineWidth = 1
         palette.border.setStroke()
@@ -475,6 +509,8 @@ final class HopRowView: NSView {
     private let searching: Bool
     private let data: HopRow
     private let showsAppName: Bool
+    private let hintStyle: LookPreset.HintStyle
+    private let rowStyle: LookPreset.RowStyle
     private let glyph: WindowGlyphView?
 
     init(
@@ -489,6 +525,8 @@ final class HopRowView: NSView {
         self.searching = searching
         self.data = data
         self.showsAppName = layout.showsAppName
+        self.hintStyle = layout.look.definition.hintStyle
+        self.rowStyle = layout.look.definition.rowStyle
         self.glyph = layout.showsGlyph
             ? WindowGlyphView(windowFrame: data.windowFrame, screenFrame: data.screenFrame)
             : nil
@@ -528,24 +566,36 @@ final class HopRowView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let height = bounds.height
         if isSelected {
-            palette.accent.withAlphaComponent(HopMetrics.selectionFillAlpha).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
-            palette.accent.setFill()
-            NSRect(x: 0, y: 0, width: HopMetrics.selectionBarWidth, height: height).fill()
+            switch rowStyle {
+            case .bar:
+                palette.accent.withAlphaComponent(HopMetrics.selectionFillAlpha).setFill()
+                NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+                palette.accent.setFill()
+                NSRect(x: 0, y: 0, width: HopMetrics.selectionBarWidth, height: height).fill()
+            case .pill:
+                palette.accent.withAlphaComponent(HopMetrics.pillFillAlpha).setFill()
+                NSBezierPath(roundedRect: bounds, xRadius: height / 2, yRadius: height / 2).fill()
+            }
         }
 
         let keycap = NSRect(x: 10, y: (height - HopMetrics.keycapSize) / 2, width: HopMetrics.keycapSize, height: HopMetrics.keycapSize)
         let keycapPath = NSBezierPath(roundedRect: keycap, xRadius: 6, yRadius: 6)
         let letterColor: NSColor
-        if isSelected {
-            palette.accent.setFill()
-            keycapPath.fill()
-            letterColor = palette.keycapText
-        } else {
-            palette.border.setStroke()
-            keycapPath.lineWidth = 1
-            keycapPath.stroke()
-            letterColor = palette.secondary
+        switch hintStyle {
+        case .keycap:
+            if isSelected {
+                palette.accent.setFill()
+                keycapPath.fill()
+                letterColor = palette.keycapText
+            } else {
+                palette.border.setStroke()
+                keycapPath.lineWidth = 1
+                keycapPath.stroke()
+                letterColor = palette.secondary
+            }
+        case .plain:
+            // No box: the letter alone, in the accent when selected.
+            letterColor = isSelected ? palette.accent : palette.secondary
         }
         if let hint {
             drawCentered(String(hint), font: HopFonts.keycap, color: letterColor, in: keycap)

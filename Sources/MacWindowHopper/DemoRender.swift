@@ -1,10 +1,12 @@
 // DemoRender.swift
 // `MacWindowHopper --render-demo <output.png> [--dark|--light] [--search <query>] [--screens all|current]
-// [--short-titles]` draws the Hop Hints panel with fixed fake windows into a PNG at 2x, so the design can be
-// reviewed without a real desktop. It reads no windows, takes no screenshot and shows no UI. main.swift runs it
-// before NSApplication starts. --search draws the search state: the rows are filtered with the same WindowSearch.rank
-// the app uses. --screens all draws rows from two fake screens (the second one left of the primary, with negative x)
-// with screen chips. --short-titles draws three short titles, so the panel sits at its minimum width (footer check).
+// [--short-titles] [--preset <name>]` draws the Hop Hints panel with fixed fake windows into a PNG at 2x, so the
+// design can be reviewed without a real desktop. It reads no windows, takes no screenshot and shows no UI. main.swift
+// runs it before NSApplication starts. --search draws the search state: the rows are filtered with the same
+// WindowSearch.rank the app uses. --screens all draws rows from two fake screens (the second one left of the primary,
+// with negative x) with screen chips. --short-titles draws three short titles, so the panel sits at its minimum width
+// (footer check). --preset draws the panel with that look (LookPreset: hop, compact, mono, ocean, paper, neon) and its
+// density, glyph and app name.
 //
 // Gotchas:
 // - The rows use fake titles and placeholder icon squares. Nothing here calls Accessibility or touches an app.
@@ -14,6 +16,8 @@
 //   gives a bitmap of another size, an explicit 2x bitmap is used instead.
 // - Without a flag the dark palette is used.
 // - The Settings form has its own render (DemoSettingsRender.swift). It reuses scaledBitmap from here.
+// - --preset with a name that is not a look prints the usage and exits 2. Without it the hop look is drawn, so the
+//   default render does not change.
 
 import AppKit
 import MacWindowHopperCore
@@ -21,7 +25,7 @@ import MacWindowHopperCore
 enum DemoRender {
     static let usage = """
         usage: MacWindowHopper --render-demo <output.png> [--dark|--light] [--search <query>] \
-        [--screens all|current] [--short-titles]
+        [--screens all|current] [--short-titles] [--preset <name>]
         """
 
     /// Renders the demo. `arguments` are the words after `--render-demo`. Returns the exit status.
@@ -41,7 +45,19 @@ enum DemoRender {
             print(usage)
             return 2
         }
-        var content = sampleContent(scope: scope, shortTitles: arguments.contains("--short-titles"))
+        var layout = HopLayout()
+        if let flag = arguments.firstIndex(of: "--preset") {
+            guard arguments.indices.contains(flag + 1), let look = LookPreset(rawValue: arguments[flag + 1]) else {
+                print(usage)
+                return 2
+            }
+            layout = HopLayout(look: look)
+        }
+        var content = sampleContent(
+            scope: scope,
+            shortTitles: arguments.contains("--short-titles"),
+            layout: layout
+        )
         if let flag = arguments.firstIndex(of: "--search") {
             guard arguments.indices.contains(flag + 1) else {
                 print(usage)
@@ -156,21 +172,18 @@ enum DemoRender {
 
     /// The fake panel content. `scope` .allScreens shows the rows of both screens with chips. `shortTitles` shows
     /// three windows titled by app name, so the panel is at its minimum width.
-    static func sampleContent(scope: ScreenScope = .currentScreen, shortTitles: Bool = false) -> HopPanelContent {
+    static func sampleContent(
+        scope: ScreenScope = .currentScreen,
+        shortTitles: Bool = false,
+        layout: HopLayout = HopLayout()
+    ) -> HopPanelContent {
         let showsNumbers = scope == .allScreens
         var windows = showsNumbers ? allScreenWindows : primaryWindows
         if shortTitles {
             windows = Array(windows.prefix(3))
         }
         let rows = windows.map { window in
-            HopRow(
-                title: shortTitles ? window.app : window.title,
-                appName: window.app,
-                icon: placeholderIcon(color: window.color, initial: window.initial),
-                windowFrame: window.frame,
-                screenFrame: window.screenFrame,
-                screenNumber: showsNumbers ? window.screen : nil
-            )
+            row(window, title: shortTitles ? window.app : window.title, screenNumber: showsNumbers ? window.screen : nil)
         }
         return HopPanelContent(
             rows: rows,
@@ -178,7 +191,32 @@ enum DemoRender {
             message: nil,
             screenName: "Built-in Display",
             showsAccessibilityHint: false,
+            layout: layout,
             showsScreenNumbers: showsNumbers
+        )
+    }
+
+    /// Three fake windows with the header left at "This screen": the miniature each look card shows in Settings.
+    static func miniatureContent(layout: HopLayout) -> HopPanelContent {
+        HopPanelContent(
+            rows: primaryWindows.prefix(3).map { row($0, title: $0.title, screenNumber: nil) },
+            selectedIndex: 1,
+            message: nil,
+            screenName: nil,
+            showsAccessibilityHint: false,
+            layout: layout
+        )
+    }
+
+    /// The row for one fake window, with its placeholder icon.
+    private static func row(_ window: DemoWindow, title: String, screenNumber: Int?) -> HopRow {
+        HopRow(
+            title: title,
+            appName: window.app,
+            icon: placeholderIcon(color: window.color, initial: window.initial),
+            windowFrame: window.frame,
+            screenFrame: window.screenFrame,
+            screenNumber: screenNumber
         )
     }
 
@@ -204,7 +242,7 @@ enum DemoRender {
     }
 
     /// A 28 pt rounded square in `color` with the app's initial, used in place of real app icons.
-    private static func placeholderIcon(color: NSColor, initial: String) -> NSImage {
+    static func placeholderIcon(color: NSColor, initial: String) -> NSImage {
         NSImage(size: NSSize(width: 28, height: 28), flipped: false) { rect in
             color.setFill()
             NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
