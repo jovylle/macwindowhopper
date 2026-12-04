@@ -23,7 +23,9 @@
 //   the keys act on. Each query change selects the best match. The first Escape leaves search, the second cancels.
 //   Backspace edits the query while searching, so it never closes a window then.
 // - Footer notices (a window that cannot be closed) show for 1.5 s and are cleared with the session.
-// - The list is fixed when the session starts. It uses the screen under the pointer at that moment.
+// - The list is fixed when the session starts. It uses the screen under the pointer at that moment, or every
+//   screen when Settings say All screens. The panel still opens on the pointer's screen in both cases. The screens
+//   are read once per session (listingScreens), so each window's screenIndex matches the array the panel uses.
 // - Hop Hints: row N has the letter HintAssigner.letter(forIndex: N). A hint letter commits its row at once.
 //   During a hold session the event tap swallows Option+letter (holdHint) and the hotkey trigger registers the
 //   same letters, so the list's letters are the only ones that are taken. Sticky sessions get plain letters.
@@ -66,6 +68,8 @@ final class SwitcherController: HoldInput {
     private var reloadPending = false
     /// The screen the current list was filtered on; the panel is drawn there.
     private var listingScreen: NSScreen?
+    /// Every screen, read when the listing was made. Window screen indexes refer to this array.
+    private var listingScreens: [NSScreen] = []
     private var mru = MRUOrdering()
     /// True when the last listing failed for lack of Accessibility, so the panel can point at Settings.
     private var needsAccessibility = false
@@ -395,6 +399,8 @@ final class SwitcherController: HoldInput {
             selectedIndex: selection.index,
             message: message,
             screen: screen,
+            screens: listingScreens,
+            showsAllScreens: session.screenScope == .allScreens,
             needsAccessibility: needsAccessibility,
             layout: layout,
             searchQuery: searchQuery,
@@ -433,6 +439,7 @@ final class SwitcherController: HoldInput {
         noticeTimer?.invalidate()
         noticeTimer = nil
         listingScreen = nil
+        listingScreens = []
     }
 
     /// Secure Event Input can hide the Option release from the event tap. A hold session therefore also polls
@@ -462,8 +469,9 @@ final class SwitcherController: HoldInput {
 
     // MARK: Listing
 
-    /// Reads the windows, keeps the ones the session's settings allow on the current screen, and sorts them by MRU
-    /// (or by app, when the session's order says so). `fixedScreen` keeps a reload on the screen already shown.
+    /// Reads the windows, keeps the ones the session's settings allow (on the current screen, or on every screen with
+    /// All screens), and sorts them by MRU (or by app, when the session's order says so). `fixedScreen` keeps a reload
+    /// on the screen already shown.
     private func load(on fixedScreen: NSScreen? = nil) {
         let snapshot = WindowProvider.snapshot()
         // An empty snapshot means Accessibility is off or the read failed; keep the recency list in that case.
@@ -480,8 +488,18 @@ final class SwitcherController: HoldInput {
             needsAccessibility = false
             return
         }
+        // The screens are read once, so every screen index below refers to the same array.
+        let screens = NSScreen.screens
+        let pointerIndex = screens.firstIndex(where: { $0 === screen }) ?? -1
         listingScreen = screen
-        DebugLog.writeLastList(ListCommand.report(windows: snapshot, screen: screen, all: true))
+        listingScreens = screens
+        DebugLog.writeLastList(ListCommand.report(
+            windows: snapshot,
+            screens: screens,
+            pointerIndex: pointerIndex,
+            scope: session.screenScope,
+            all: true
+        ))
         needsAccessibility = !AXIsProcessTrusted()
         guard !needsAccessibility else {
             allWindows = []
@@ -491,12 +509,17 @@ final class SwitcherController: HoldInput {
         }
         let listed = WindowFilter.listed(
             snapshot.map(\.candidate),
-            onScreen: screen.frame,
+            screens: screens.map(\.frame),
+            pointerScreenIndex: pointerIndex,
             ownProcessID: WindowProvider.ownProcessID,
             options: session.filterOptions
         )
         let byID = Dictionary(snapshot.map { ($0.candidate.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let found = listed.compactMap { byID[$0.id] }
+        let found: [SwitchableWindow] = listed.compactMap { item in
+            guard var window = byID[item.candidate.id] else { return nil }
+            window.screenIndex = item.screenIndex
+            return window
+        }
         let recent = mru.sorted(found) { $0.candidate.id }
         switch session.order {
         case .recentlyUsed:

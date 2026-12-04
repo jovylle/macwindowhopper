@@ -27,6 +27,7 @@ enum SettingsKey {
     static let includeMinimized = "mwh.includeMinimized"
     static let includeHidden = "mwh.includeHidden"
     static let includeFullscreen = "mwh.includeFullscreen"
+    static let screenScope = "mwh.screenScope"
     static let excludedBundleIDs = "mwh.excludedBundleIDs"
     static let order = "mwh.order"
     static let showDelayMilliseconds = "mwh.showDelayMilliseconds"
@@ -73,6 +74,7 @@ final class SettingsStore: ObservableObject {
             includeMinimized: bool(SettingsKey.includeMinimized, defaults) ?? fallback.includeMinimized,
             includeHidden: bool(SettingsKey.includeHidden, defaults) ?? fallback.includeHidden,
             includeFullscreen: bool(SettingsKey.includeFullscreen, defaults) ?? fallback.includeFullscreen,
+            screenScope: rawValue(SettingsKey.screenScope, defaults) ?? fallback.screenScope,
             excludedBundleIDs: Set(excluded),
             order: rawValue(SettingsKey.order, defaults) ?? fallback.order,
             showDelayMilliseconds: (defaults.object(forKey: SettingsKey.showDelayMilliseconds) as? Int)
@@ -91,6 +93,7 @@ final class SettingsStore: ObservableObject {
         defaults.set(settings.includeMinimized, forKey: SettingsKey.includeMinimized)
         defaults.set(settings.includeHidden, forKey: SettingsKey.includeHidden)
         defaults.set(settings.includeFullscreen, forKey: SettingsKey.includeFullscreen)
+        defaults.set(settings.screenScope.rawValue, forKey: SettingsKey.screenScope)
         defaults.set(settings.excludedBundleIDs.sorted(), forKey: SettingsKey.excludedBundleIDs)
         defaults.set(settings.order.rawValue, forKey: SettingsKey.order)
         defaults.set(settings.showDelayMilliseconds, forKey: SettingsKey.showDelayMilliseconds)

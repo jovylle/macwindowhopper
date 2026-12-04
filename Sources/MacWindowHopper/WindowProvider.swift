@@ -31,6 +31,9 @@ struct SwitchableWindow {
     let candidate: WindowCandidate
     let element: AXUIElement
     let appName: String
+    /// The index of the window's screen in the listing's screen array. Set by SwitcherController after the filter
+    /// runs; the snapshot leaves it at 0.
+    var screenIndex = 0
 }
 
 @_silgen_name("_AXUIElementGetWindow")

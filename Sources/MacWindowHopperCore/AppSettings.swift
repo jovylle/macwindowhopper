@@ -61,6 +61,8 @@ public struct AppSettings: Equatable, Codable, Sendable {
     public var includeMinimized: Bool
     public var includeHidden: Bool
     public var includeFullscreen: Bool
+    /// This screen (the default) or all screens. The panel opens on the pointer's screen either way.
+    public var screenScope: ScreenScope
     public var excludedBundleIDs: Set<String>
     public var order: WindowOrder
 
@@ -83,6 +85,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
         includeMinimized: Bool = false,
         includeHidden: Bool = false,
         includeFullscreen: Bool = true,
+        screenScope: ScreenScope = .currentScreen,
         excludedBundleIDs: Set<String> = [],
         order: WindowOrder = .recentlyUsed,
         showDelayMilliseconds: Int = AppSettings.defaultShowDelayMilliseconds,
@@ -97,6 +100,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
         self.includeMinimized = includeMinimized
         self.includeHidden = includeHidden
         self.includeFullscreen = includeFullscreen
+        self.screenScope = screenScope
         self.excludedBundleIDs = excludedBundleIDs
         self.order = order
         self.showDelayMilliseconds = Self.clampDelay(showDelayMilliseconds)
@@ -110,6 +114,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
     /// The window filter settings this value implies. Everything else in WindowFilterOptions keeps its default.
     public var filterOptions: WindowFilterOptions {
         WindowFilterOptions(
+            screenScope: screenScope,
             includeMinimized: includeMinimized,
             includeHidden: includeHidden,
             includeFullscreen: includeFullscreen,
@@ -126,7 +131,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case launchAtLogin, showMenuBarIcon
-        case includeMinimized, includeHidden, includeFullscreen, excludedBundleIDs, order
+        case includeMinimized, includeHidden, includeFullscreen, screenScope, excludedBundleIDs, order
         case showDelayMilliseconds, holdModifier
         case theme, density, showPositionGlyph, showAppName
     }
@@ -142,6 +147,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
             includeMinimized: Self.value(Bool.self, .includeMinimized, in: container) ?? fallback.includeMinimized,
             includeHidden: Self.value(Bool.self, .includeHidden, in: container) ?? fallback.includeHidden,
             includeFullscreen: Self.value(Bool.self, .includeFullscreen, in: container) ?? fallback.includeFullscreen,
+            screenScope: Self.enumValue(ScreenScope.self, .screenScope, in: container) ?? fallback.screenScope,
             excludedBundleIDs: Self.value(Set<String>.self, .excludedBundleIDs, in: container)
                 ?? fallback.excludedBundleIDs,
             order: Self.enumValue(WindowOrder.self, .order, in: container) ?? fallback.order,

@@ -6,8 +6,9 @@
 // - The delegate is a top-level constant on purpose: NSApplication holds its delegate weakly.
 // - LSUIElement in Info.plist does the same for the .app; setting the policy here also covers `swift run`.
 // - The --list check must stay above NSApplication.shared: starting the app would create the UI and triggers.
-// - `--render-demo <png> [--dark|--light] [--search <query>]` (DemoRender.swift) is checked here too, for the
-//   same reason. It draws fake windows to a PNG, reads no windows and never starts the app.
+// - `--list [--all] [--screens all|current]` prints the listing (ListCommand.swift). `--screens` defaults to current.
+// - `--render-demo <png> [--dark|--light] [--search <query>] [--screens all|current] [--short-titles]` (DemoRender.swift)
+//   is checked here too, for the same reason. It draws fake windows to a PNG, reads no windows and never starts the app.
 // - `--render-demo-settings <png> [--dark|--light]` (DemoSettingsRender.swift) renders the Settings form with the
 //   default values, the same way. It reads no preferences and no running apps.
 
@@ -15,7 +16,11 @@ import AppKit
 
 let arguments = CommandLine.arguments
 if arguments.contains("--list") {
-    exit(ListCommand.run(all: arguments.contains("--all")))
+    guard let scope = ListCommand.screenScope(in: arguments) else {
+        print(ListCommand.usage)
+        exit(2)
+    }
+    exit(ListCommand.run(all: arguments.contains("--all"), scope: scope))
 }
 if let flag = arguments.firstIndex(of: "--render-demo") {
     exit(DemoRender.run(arguments: Array(arguments[(flag + 1)...])))

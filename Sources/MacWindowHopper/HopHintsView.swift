@@ -12,7 +12,11 @@
 // - Titles are one line and truncate at the tail. A newline in a title becomes a space.
 // - At most 9 rows show. The visible page follows the selection (ListViewport), and it moves only when the
 //   selection leaves it.
-// - The panel width follows the longest title, from 340 to 460 points. Height follows the visible row count.
+// - The panel width follows the longest title, from 420 to 460 points (plus room for the screen chip when shown).
+//   Height follows the visible row count.
+// - All screens (more than one screen, and the setting): each row shows a screen-number chip left of its glyph, the
+//   header reads "All screens · N windows", and each glyph is drawn against the row's own screen (HopRow.screenFrame).
+//   With one screen nothing changes, even in All screens.
 // - Row views report accessibility label "<hint>, <title>, <app name>" and their selected state.
 // - Density (row height 44 or 36), the position glyph and the app name come from HopLayout, which the app builds
 //   from AppSettings. With the defaults the drawing is exactly the original layout. Hiding the glyph widens the
@@ -20,14 +24,15 @@
 // - Search (searchQuery non-nil): the header's right text becomes "/ <query>|" (a fixed caret, no blinking), the
 //   keycaps show a dim "·" instead of a letter because letters now type, and the footer lists the search keys.
 // - A notice (for example "This window cannot be closed") replaces the footer text while it is set.
-// - The default footer is wider than the minimum panel (340 pt), so it leaves out "⇧⇥ back" (Shift+Tab still
-//   works; README lists it). Keep the footer short enough to fit 320 pt.
+// - The default footer must fit the minimum panel (420 pt) without truncating. Check it with
+//   --render-demo --short-titles, which draws the panel at its minimum width. "⇧⇥ back" is not in the footer
+//   (Shift+Tab still works; README lists it).
 
 import AppKit
 import MacWindowHopperCore
 
 enum HopMetrics {
-    static let minimumPanelWidth: CGFloat = 340
+    static let minimumPanelWidth: CGFloat = 420
     static let maximumPanelWidth: CGFloat = 460
     /// Room around the panel for its shadow (blur 24, offset 8).
     static let shadowMargin: CGFloat = 32
@@ -46,6 +51,10 @@ enum HopMetrics {
     static let keycapSize: CGFloat = 24
     static let iconSize: CGFloat = 28
     static let glyphSize = NSSize(width: 30, height: 19)
+    /// The screen-number chip (All screens): its size, and the room it takes with its gap on the right.
+    static let screenChipWidth: CGFloat = 20
+    static let screenChipHeight: CGFloat = 16
+    static let screenChipReserve: CGFloat = 26
     static let selectionBarWidth: CGFloat = 3
     static let accentFillAlpha: CGFloat = 0.85
     static let selectionFillAlpha: CGFloat = 0.14
@@ -55,6 +64,7 @@ enum HopFonts {
     static let title = NSFont.systemFont(ofSize: 13, weight: .medium)
     static let appName = NSFont.systemFont(ofSize: 11, weight: .regular)
     static let keycap = NSFont.monospacedSystemFont(ofSize: 12, weight: .bold)
+    static let screenNumber = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
     static let header = NSFont.systemFont(ofSize: 11, weight: .semibold)
     static let caption = NSFont.systemFont(ofSize: 11, weight: .regular)
     static let message = NSFont.systemFont(ofSize: 13, weight: .medium)
@@ -117,6 +127,10 @@ struct HopRow {
     let icon: NSImage
     /// The window frame in Cocoa coordinates (bottom-left origin).
     let windowFrame: CGRect
+    /// The frame of the screen this window is on, in Cocoa coordinates. The position glyph is drawn against it.
+    let screenFrame: CGRect
+    /// The 1-based number shown in the screen chip, or nil when no chip is shown.
+    let screenNumber: Int?
 }
 
 /// Everything the panel draws. The app builds it from live windows; the render demo builds it from fake data.
@@ -127,8 +141,6 @@ struct HopPanelContent {
     var message: String?
     /// The screen's name, or nil to show "This screen".
     var screenName: String?
-    /// The screen frame in Cocoa coordinates (bottom-left origin).
-    var screenFrame: CGRect
     /// With no rows: the footer points at Accessibility settings.
     var showsAccessibilityHint: Bool
     /// Row density and optional parts. The default is the original layout.
@@ -137,28 +149,39 @@ struct HopPanelContent {
     var searchQuery: String?
     /// A one-line footer notice that replaces the footer hints while it is set.
     var notice: String?
+    /// True when the rows come from more than one screen (All screens): the header says so and each row shows its
+    /// screen number.
+    var showsScreenNumbers = false
 
-    /// Builds the content for the live switcher: one row per window, with its icon and display title.
+    /// Builds the content for the live switcher: one row per window, with its icon and display title. `screens` is
+    /// the array the windows' screenIndex values refer to. `screen` is the one under the pointer (the header name).
     static func make(
         windows: [SwitchableWindow],
         selectedIndex: Int,
         message: String?,
         screen: NSScreen,
+        screens: [NSScreen],
+        showsAllScreens: Bool,
         needsAccessibility: Bool,
         layout: HopLayout = HopLayout(),
         searchQuery: String? = nil,
         notice: String? = nil
     ) -> HopPanelContent {
+        // With one screen, All screens looks like This screen: no chips and the usual header.
+        let showsScreenNumbers = showsAllScreens && screens.count > 1
         let rows = windows.map { window -> HopRow in
             let raw = window.candidate.title.isEmpty ? window.appName : window.candidate.title
             let icon = NSRunningApplication(processIdentifier: window.candidate.processID)?.icon
                 ?? NSImage(named: NSImage.applicationIconName)
                 ?? NSImage()
+            let windowScreen = screens.indices.contains(window.screenIndex) ? screens[window.screenIndex] : screen
             return HopRow(
                 title: raw.components(separatedBy: .newlines).joined(separator: " "),
                 appName: window.appName,
                 icon: icon,
-                windowFrame: window.candidate.frame
+                windowFrame: window.candidate.frame,
+                screenFrame: windowScreen.frame,
+                screenNumber: showsScreenNumbers ? window.screenIndex + 1 : nil
             )
         }
         return HopPanelContent(
@@ -166,11 +189,11 @@ struct HopPanelContent {
             selectedIndex: selectedIndex,
             message: message,
             screenName: screen.localizedName,
-            screenFrame: screen.frame,
             showsAccessibilityHint: needsAccessibility,
             layout: layout,
             searchQuery: searchQuery,
-            notice: notice
+            notice: notice,
+            showsScreenNumbers: showsScreenNumbers
         )
     }
 }
@@ -185,7 +208,6 @@ final class HopPanelView: NSView {
         selectedIndex: 0,
         message: nil,
         screenName: nil,
-        screenFrame: .zero,
         showsAccessibilityHint: false
     )
     private var palette = HopPalette.dark
@@ -206,8 +228,9 @@ final class HopPanelView: NSView {
     /// The size of the panel itself, without the shadow margin.
     static func panelSize(for content: HopPanelContent) -> NSSize {
         let widest = content.rows.reduce(CGFloat(0)) { max($0, titleWidth($1.title)) }
+        let chip = content.showsScreenNumbers ? HopMetrics.screenChipReserve : 0
         let width = min(
-            max(HopMetrics.chromeWidth + widest, HopMetrics.minimumPanelWidth),
+            max(HopMetrics.chromeWidth + chip + widest, HopMetrics.minimumPanelWidth),
             HopMetrics.maximumPanelWidth
         )
         let listHeight: CGFloat
@@ -288,7 +311,6 @@ final class HopPanelView: NSView {
                 index: index,
                 hint: searching ? nil : HintAssigner.letter(forIndex: index),
                 data: content.rows[index],
-                screenFrame: content.screenFrame,
                 layout: content.layout,
                 searching: searching
             )
@@ -353,12 +375,14 @@ final class HopPanelView: NSView {
             alignment: .left
         )
         let rightText: String
+        let count = content.rows.count
+        let windows = count == 1 ? "1 window" : "\(count) windows"
         if let query = content.searchQuery {
             rightText = "/ \(query)|"
+        } else if content.showsScreenNumbers {
+            rightText = "All screens · \(windows)"
         } else {
             let screenName = content.screenName ?? "This screen"
-            let count = content.rows.count
-            let windows = count == 1 ? "1 window" : "\(count) windows"
             rightText = "\(screenName) · \(windows)"
         }
         drawText(
@@ -397,7 +421,7 @@ final class HopPanelView: NSView {
         } else if content.searchQuery != nil {
             text = "type to filter   ⏎ switch   ⎋ clear"
         } else if !content.rows.isEmpty {
-            text = "⌫ close   ⇧⌫ quit app   ⇥ next   letter hops   ⎋ cancel"
+            text = "⇥ next   letter hops   / search   ⌫ close   ⇧⌫ quit   ⎋ cancel"
         } else if content.showsAccessibilityHint {
             text = "Open Accessibility settings in the menu bar   ⎋ cancel"
         } else {
@@ -457,7 +481,6 @@ final class HopRowView: NSView {
         index: Int,
         hint: Character?,
         data: HopRow,
-        screenFrame: CGRect,
         layout: HopLayout,
         searching: Bool = false
     ) {
@@ -467,7 +490,7 @@ final class HopRowView: NSView {
         self.data = data
         self.showsAppName = layout.showsAppName
         self.glyph = layout.showsGlyph
-            ? WindowGlyphView(windowFrame: data.windowFrame, screenFrame: screenFrame)
+            ? WindowGlyphView(windowFrame: data.windowFrame, screenFrame: data.screenFrame)
             : nil
         super.init(frame: .zero)
         if let glyph {
@@ -476,7 +499,8 @@ final class HopRowView: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.row)
         let spoken = hint.map { "\($0), " } ?? ""
-        setAccessibilityLabel("\(spoken)\(data.title), \(data.appName)")
+        let screenText = data.screenNumber.map { ", screen \($0)" } ?? ""
+        setAccessibilityLabel("\(spoken)\(data.title), \(data.appName)\(screenText)")
         setAccessibilitySelected(isSelected)
     }
 
@@ -538,9 +562,15 @@ final class HopRowView: NSView {
             hints: nil
         )
 
+        if let screenNumber = data.screenNumber {
+            drawScreenChip(screenNumber, height: height)
+        }
+
         let textX: CGFloat = 84
-        // The glyph and its gap take 54 pt on the right; without the glyph the title may use that room.
-        let textWidth = bounds.width - (glyph == nil ? 12 : 54) - textX
+        // The glyph and its gap take 54 pt on the right; without the glyph the title may use that room. The screen
+        // chip (when shown) takes its own room, left of the glyph.
+        let chipReserve = data.screenNumber == nil ? 0 : HopMetrics.screenChipReserve
+        let textWidth = bounds.width - (glyph == nil ? 12 : 54) - chipReserve - textX
         let titleHeight = HopFonts.lineHeight(HopFonts.title)
         if showsAppName {
             let appHeight = HopFonts.lineHeight(HopFonts.appName)
@@ -565,6 +595,22 @@ final class HopRowView: NSView {
                 in: NSRect(x: textX, y: (height - titleHeight) / 2, width: textWidth, height: titleHeight)
             )
         }
+    }
+
+    /// The screen-number chip, left of the glyph (at the right edge when the glyph is hidden).
+    private func drawScreenChip(_ number: Int, height: CGFloat) {
+        let right = bounds.width - (glyph == nil ? 12 : 48)
+        let chip = NSRect(
+            x: right - HopMetrics.screenChipWidth,
+            y: (height - HopMetrics.screenChipHeight) / 2,
+            width: HopMetrics.screenChipWidth,
+            height: HopMetrics.screenChipHeight
+        )
+        let outline = NSBezierPath(roundedRect: chip.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+        outline.lineWidth = 1
+        palette.secondary.withAlphaComponent(0.6).setStroke()
+        outline.stroke()
+        drawCentered("\(number)", font: HopFonts.screenNumber, color: palette.secondary, in: chip)
     }
 
     private func drawCentered(_ text: String, font: NSFont, color: NSColor, in rect: NSRect) {
