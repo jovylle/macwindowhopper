@@ -1,0 +1,46 @@
+name: Release
+
+# Runs on a tag such as v0.1.0. It builds the app and the DMG, and attaches the DMG and its .sha256 file to a GitHub
+# release. The app is NOT signed with a Developer ID and NOT notarized: see docs/RELEASING.md before you change this.
+#
+# Secrets: only the built-in GITHUB_TOKEN is needed for the release. MWH_SUPPORT_URL and MWH_SUPPORT_KEY are read from
+# repository secrets of the same names. If they are not set, they are empty and the build writes no report endpoint.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: macos-14
+    permissions:
+      contents: write
+    env:
+      MWH_SUPPORT_URL: ${{ secrets.MWH_SUPPORT_URL }}
+      MWH_SUPPORT_KEY: ${{ secrets.MWH_SUPPORT_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The build number is the commit count, so the full history is needed.
+          fetch-depth: 0
+      - name: Check that the tag matches VERSION
+        env:
+          TAG: ${{ github.ref_name }}
+        run: test "v$(tr -d '[:space:]' < VERSION)" = "$TAG"
+      - name: Run the check
+        run: scripts/check.sh
+      - name: Build the app
+        run: scripts/build-app.sh
+      - name: Make the DMG
+        run: scripts/make-dmg.sh
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" build/MacWindowHopper-*.dmg build/MacWindowHopper-*.dmg.sha256 \
+            --title "MacWindowHopper $TAG" --generate-notes

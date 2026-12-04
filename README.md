@@ -1,10 +1,90 @@
 # MacWindowHopper
 
-A macOS window switcher for the current screen. Hold Option and press Tab to see the windows on the display
-under your pointer, press Tab to move through them, and release Option to bring the selected window forward.
-It is a menu bar app with no Dock icon and no dependencies.
+Hold Option and press Tab to hop between the windows on the screen under your pointer.
 
-Status: first runnable version (MVP), with a Settings window. Spaces are not done yet.
+MacWindowHopper is a macOS menu bar app (no Dock icon, no dependencies) that lists the windows on the current screen,
+lets you pick one, and raises it when you release Option. Status: version 0.1.0, the first public release.
+See [CHANGELOG.md](CHANGELOG.md).
+
+![Hop Hints panel in dark appearance](assets/screenshots/hop-hints-dark.png)
+
+## Why
+
+When Secure Event Input is on, or the Accessibility grant is missing, the key listener behind a window switcher can
+be blocked. A switcher in that state can do nothing and tell you nothing. MacWindowHopper has a hotkey fallback for
+Option+Tab that works while the key listener is blocked, and the Diagnostics window says which path is working and why.
+
+## Features
+
+- Option+Tab switcher for the windows on the current screen (or all screens, in Settings).
+- Hop Hints: press a row's letter to jump to that window.
+- Search: press `/` and type to filter windows by title or app name.
+- Most recently used order, or grouped by app.
+- Close a window or quit its app from the list (Backspace and Shift+Backspace).
+- Settings window, URL scheme (`macwindowhopper://`), and a `--list` console command.
+- Diagnostics window with a live check of the shortcut and of Secure Event Input.
+- Report a problem window. It sends nothing unless you press Send (see Report a problem).
+- Light and dark appearance, Reduce Motion, VoiceOver labels on each row.
+
+## How it compares
+
+Read from each project's GitHub README, release notes and issues on 2026-12-04. "Not stated" means we did not find
+it there, not that the feature is missing. Projects change; check their pages before relying on a cell.
+
+| | MacWindowHopper | [AltTab](https://github.com/lwouis/alt-tab-macos) | [DockDoor](https://github.com/ejbills/DockDoor) | [WindowHop](https://github.com/martonpaulo/windowhop) |
+|---|---|---|---|---|
+| Jump to a window by pressing a letter | Yes | Requested, open ([#210](https://github.com/lwouis/alt-tab-macos/issues/210)) | Not stated | Not stated |
+| Type to search windows | Yes (`/`) | Title keyword filter per app ([v11.11.0](https://github.com/lwouis/alt-tab-macos/releases/tag/v11.11.0)) | Yes in Option+Tab mode, requested for Command+Tab ([#1649](https://github.com/ejbills/DockDoor/issues/1649)) | No, titles are not searched |
+| Windows on other Spaces | No | Not stated | Yes | Yes, except Spaces not visited since launch |
+| Window previews | No | Not stated | Yes, live thumbnails | Optional, needs Screen Recording |
+| Minimized windows | Opt-in setting | Not stated | Yes, in previews | Off by default, setting |
+| Close a window from the switcher | Yes | Not stated | Yes, close buttons | Yes, with confirmation |
+| Option+Tab fallback when Secure Event Input blocks the key listener | Yes, plus a diagnostics window | Not stated | Not stated | Falls back to the system Command+Tab in password fields |
+| License | MIT | GPL-3.0 (per the repository) | Not stated | GPL-3.0 |
+
+## Install
+
+### Build from source
+
+Needs the Xcode Command Line Tools (Swift 5.9 or later) on macOS 13 or later.
+
+```sh
+git clone https://github.com/jovylle/macwindowhopper.git
+cd macwindowhopper
+scripts/build-app.sh                 # writes build/MacWindowHopper.app (does not launch it)
+open build/MacWindowHopper.app
+```
+
+### Download the DMG
+
+Each release on the [Releases page](https://github.com/jovylle/macwindowhopper/releases) has
+`MacWindowHopper-<version>.dmg` and a `.sha256` file. Check the file:
+
+```sh
+shasum -a 256 -c MacWindowHopper-<version>.dmg.sha256
+```
+
+Drag MacWindowHopper into Applications. **The app is not signed with a Developer ID and is not notarized**, so macOS
+blocks the first launch. To open it:
+
+1. Open the app from Applications. macOS says it cannot be opened. Dismiss the dialog.
+2. Open System Settings > Privacy & Security, scroll to the message about MacWindowHopper, and click **Open Anyway**.
+   (On macOS 13 and 14, Control-clicking the app and choosing Open also works.)
+3. Confirm with your password or Touch ID.
+
+Only do this for a DMG you downloaded from the Releases page of this repository and checked with the `.sha256` file.
+
+## Permissions
+
+MacWindowHopper asks for one permission:
+
+- **Accessibility**: needed to list windows, raise them, and run the Option+Tab key listener. On launch the app asks
+  for it. You can also open System Settings > Privacy & Security > Accessibility, or use the menu item "Open
+  Accessibility settings" (it only opens the pane). Enable MacWindowHopper in that list.
+
+It does not ask for Screen Recording. It makes no network connection unless you press **Send** in the Report a problem
+window. Option+Shift+V and the URL scheme do not need Accessibility to open the switcher, but the window list stays
+empty without it.
 
 ## Default behavior
 
@@ -45,7 +125,7 @@ Each link opens the app's action. Run `open "<link>"` in a terminal, or use it f
 
 Other links are ignored.
 
-### Keys
+## Keys
 
 | Key | While the switcher is open |
 | --- | --- |
@@ -95,7 +175,33 @@ Every row shows a hint letter in a keycap. Press the letter to jump to that wind
     moves once.
 
 The hotkeys need no Accessibility permission to register. Listing and raising windows still need it.
-This fallback is designed but **not verified on a real Mac yet**; use the manual test below.
+This fallback is designed but **not verified on a real Mac yet**; use the manual test under Troubleshooting.
+
+## Settings
+
+Open them from the menu bar item (Settings..., Command-comma), or with `macwindowhopper://settings`. Every change
+applies to the next switcher session. Settings are stored in UserDefaults under keys prefixed `mwh.`.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Launch at login | off | Starts the app at login (SMAppService). An error is shown inline. |
+| Show menu bar icon | on | Hides the menu bar item. Then open Settings with `macwindowhopper://settings` or by launching the app again. |
+| Include minimized windows | off | Lists minimized windows too. |
+| Include windows of hidden apps | off | Lists windows of hidden apps (Cmd+H) too. |
+| Include full-screen windows | on | Lists full-screen windows. Turn off to drop them. |
+| Screens | This screen | This screen lists the windows of the screen under the pointer. All screens lists the windows of every screen, each under the screen that holds its center. The panel still opens on the pointer's screen. Windows on other Spaces cannot be listed; macOS only shows the windows of each display's current Space. |
+| Excluded apps | none | Apps whose windows are never listed. Add running apps with "Add app..."; remove them with Remove. |
+| Order | Recently used | Recently used keeps the most recent window first. By app groups each app's windows together, apps ordered by their most recent window. |
+| Quick-press delay | 100 ms | How long Hold+Tab waits before the panel shows (0 to 500 ms, steps of 10). |
+| Hold key | Option | Option or Control. It starts and holds the switcher (Hold+Tab, Hold+letter). Option+Shift+V always opens it. |
+| Theme | System | System, Dark or Light. Applies to the switcher panel only. |
+| Row density | Regular | Regular (44 pt rows) or Compact (36 pt rows). |
+| Show position glyph | on | Shows the small screen diagram on each row. |
+| Show app name | on | Shows the app name under each window title. |
+
+The About section shows the name, the version from the app's Info.plist, and the repository URL (as plain text).
+
+Preview the Settings layout without a desktop: `MacWindowHopper --render-demo-settings out.png [--dark|--light]`.
 
 ## Design: Hop Hints
 
@@ -121,57 +227,6 @@ The switcher panel is called **Hop Hints**. It is a plain list, not a grid of ti
 The shapes are drawn by `HopHintsView.swift`. The geometry and the hint letters are pure Core logic
 (`WindowGlyph`, `HintAssigner`, `ListViewport`) and are unit tested.
 
-## Settings
-
-Open them from the menu bar item (Settings..., Command-comma), or with `macwindowhopper://settings`. Every change
-applies to the next switcher session. Settings are stored in UserDefaults under keys prefixed `mwh.`.
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| Launch at login | off | Starts the app at login (SMAppService). An error is shown inline. |
-| Show menu bar icon | on | Hides the menu bar item. Then open Settings with `macwindowhopper://settings` or by launching the app again. |
-| Include minimized windows | off | Lists minimized windows too. |
-| Include windows of hidden apps | off | Lists windows of hidden apps (Cmd+H) too. |
-| Include full-screen windows | on | Lists full-screen windows. Turn off to drop them. |
-| Screens | This screen | This screen lists the windows of the screen under the pointer. All screens lists the windows of every screen, each under the screen that holds its center. The panel still opens on the pointer's screen. Windows on other Spaces cannot be listed; macOS only shows the windows of each display's current Space. |
-| Excluded apps | none | Apps whose windows are never listed. Add running apps with "Add app..."; remove them with Remove. |
-| Order | Recently used | Recently used keeps the most recent window first. By app groups each app's windows together, apps ordered by their most recent window. |
-| Quick-press delay | 100 ms | How long Hold+Tab waits before the panel shows (0 to 500 ms, steps of 10). |
-| Hold key | Option | Option or Control. It starts and holds the switcher (Hold+Tab, Hold+letter). Option+Shift+V always opens it. |
-| Theme | System | System, Dark or Light. Applies to the switcher panel only. |
-| Row density | Regular | Regular (44 pt rows) or Compact (36 pt rows). |
-| Show position glyph | on | Shows the small screen diagram on each row. |
-| Show app name | on | Shows the app name under each window title. |
-
-Preview the Settings layout without a desktop: `MacWindowHopper --render-demo-settings out.png [--dark|--light]`.
-
-## Build
-
-Needs the Xcode Command Line Tools (Swift 5.9 or later) on macOS 13 or later.
-
-```sh
-swift build -c release -Xswiftc -warnings-as-errors   # build check
-scripts/test.sh                                        # unit tests
-scripts/build-app.sh                                   # build/MacWindowHopper.app
-open build/MacWindowHopper.app                         # run it yourself
-```
-
-`build-app.sh` writes only `.build/` and `build/MacWindowHopper.app`. It signs the app ad hoc, with the
-identifier `com.jovylle.macwindowhopper`.
-
-## Permissions
-
-1. **Accessibility** is needed for Option+Tab, the window list and raising windows. On launch the app asks
-   for it. You can also open System Settings > Privacy & Security > Accessibility yourself, or use the menu
-   item "Open Accessibility settings" (it only opens the pane).
-2. Enable MacWindowHopper in that list.
-
-Ad hoc signing gives each build a new code identity. After a rebuild, macOS may ignore the old grant: remove
-MacWindowHopper from the Accessibility list, add it again, then choose "Re-arm triggers" in the menu.
-
-Without Accessibility the menu item, Option+Shift+V and the URL scheme still open the switcher, but the
-window list stays empty and says "Grant Accessibility to list windows". The menu bar icon shows a warning.
-
 ## Diagnostics
 
 The menu shows:
@@ -192,6 +247,8 @@ and after display changes.
 
 Open it from the menu bar item (Diagnostics...), with `macwindowhopper://diagnostics`, or from a terminal with
 `--diagnose` (see Debugging). It is 480 pt wide and reads the state again once a second while it is open.
+
+![Diagnostics window with Secure Event Input held by another app](assets/screenshots/diagnostics-secure-input.png)
 
 - **Verdict:** a dot and one line: everything works, it works with a warning, or part of the switcher will not work.
 - **Findings:** one per problem, most urgent first, in plain words with what to do. When nothing is wrong, one green
@@ -217,6 +274,8 @@ Menu bar item **Report a problem...** (above Diagnostics), or `macwindowhopper:/
 is required: **What is not working?** A few words are enough. Email is optional and is remembered after you send.
 **Include diagnostics** is on by default. **Show what is sent** prints the exact JSON that Send posts, without the key.
 There is no keyboard shortcut for this window.
+
+![Report a problem window](assets/screenshots/report.png)
 
 Exactly what a report contains, and when anything leaves your Mac, is in [docs/PRIVACY.md](docs/PRIVACY.md).
 
@@ -250,6 +309,66 @@ Generate the key with a random generator, store it outside the repository, and g
 - Preview the window without a desktop. It uses made-up text and reads no endpoint or key:
   `MacWindowHopper --render-demo-report out.png [--sent|--error] [--no-endpoint]`.
 - The text rules and the response messages are unit tested in Core (`ReportBuilder`, `ReportRequest`, `ReportResponse`).
+
+## Troubleshooting
+
+### Secure Event Input
+
+Some apps turn on Secure Event Input: Terminal's Secure Keyboard Entry, and any password field. While it is on, the
+event tap receives no keys, and Option+Tab runs on the Carbon hotkey fallback. Check the Diagnostics window: it names
+the app that holds Secure Event Input when macOS tells us. Turn off the secure mode in that app (for Terminal, clear Shell >
+Secure Keyboard Entry), or use Option+Shift+V, which does not depend on the event tap.
+
+### Accessibility after an update
+
+Ad hoc signing gives each build a new code identity. After a rebuild or an update, macOS may ignore the old grant and
+the window list stays empty. Remove MacWindowHopper from System Settings > Privacy & Security > Accessibility, add it
+again, then choose **Re-arm triggers** in the menu.
+
+Without Accessibility the menu item, Option+Shift+V and the URL scheme still open the switcher, but the window list
+stays empty and says "Grant Accessibility to list windows". The menu bar icon shows a warning.
+
+### Another app owns Option+Tab
+
+If another app registered Option+Tab before MacWindowHopper, the hotkey fallback cannot start and the menu says
+`taken by another app`. The Diagnostics window reports it as a problem. Quit the other app, or use Option+Shift+V.
+
+### Manual test: Secure Event Input
+
+The build and unit tests cannot cover this. Run it on the Mac yourself.
+
+1. In Terminal.app, turn on Shell > Secure Keyboard Entry. Focus a window of another app (not Terminal).
+   Hold Option and press Tab: the switcher should appear. Release Option: the selected window should come
+   forward.
+2. The menu should show `Secure input: ON (held by Terminal)` and `Hotkey fallback: active`.
+3. Turn Secure Keyboard Entry off. Hold Option, press Tab once, and release Option: the selection should move
+   one step, not two. Repeat with several Tab presses while Option is held: each press should move one step.
+
+Record the result of each step. If step 1 fails, the Secure Event Input fallback does not work on this macOS
+version, and the Carbon hotkey assumption under Triggers is wrong.
+
+## Known limits
+
+- **Spaces:** only windows on the current Space are listed (on screen now). Windows on other Spaces are not
+  listed, and switching to them is not supported.
+- **Full-screen windows:** not covered yet; they may be missing or not raised reliably.
+- **Several displays:** by default only the screen under the pointer is listed. Settings > Screens > All screens
+  lists every display; a window is listed under the display that holds its center. Other displays are not tested
+  beyond the fake two-screen render.
+- **Secure Event Input:** while another app holds it, the event tap gets no key presses. Option+Tab then runs
+  on the Carbon hotkey fallback described under Triggers, which is designed but not yet verified on a real
+  Mac. If that fallback fails, the menu item and Option+Shift+V still open the switcher, and the Diagnostics
+  lines show which path is down.
+- **Option+Backspace swallowed during a hold session:** while a hold session runs, Backspace (close), Shift+Backspace
+  (quit app) and `/` (search) are taken by the switcher, with or without Option. Option+Backspace therefore does not
+  reach the app underneath until the session ends.
+- **Hotkey autorepeat:** the Carbon hotkey is assumed to fire once per key press, not on autorepeat. If it
+  repeats, holding Tab under Secure Event Input would move the selection too fast. Not verified.
+- **Private API:** window matching uses `_AXUIElementGetWindow`, a private Accessibility function, to tie an
+  Accessibility window to its window number. Apple can change or remove it. Everything else is public API
+  (see [docs/decisions/0001-public-apis-only.md](docs/decisions/0001-public-apis-only.md)).
+- **Raising:** uses public Accessibility calls only. Some apps ignore AXRaise.
+- **No log file yet.** The Diagnostics window's shortcut check counts presses only while it is open, and nothing is saved.
 
 ## Debugging
 
@@ -287,47 +406,52 @@ the hotkey fallback seen three times.
 
 Each line of `--all` starts with `LISTED` or `REJECTED <reason>`. The reason is the first rule that dropped the
 window: `own-window`, `system-app`, `excluded-app`, `minimized`, `app-hidden`, `not-on-screen-now`,
-`wrong-screen`, `layer`, `alpha` or `too-small`. The command needs Accessibility for the app that runs it (for
+`fullscreen` (only when full-screen windows are turned off), `wrong-screen`, `layer`, `alpha` or `too-small`. The command needs Accessibility for the app that runs it (for
 example Terminal). Without it, the command prints one line and exits 1. Window titles are printed as they are;
 redact them before you share the output.
 
-## Manual test: Secure Event Input
+`MacWindowHopper --render-icon <output.png>` draws the 1024 x 1024 app icon. `scripts/make-icon.sh` uses it to rebuild
+`Resources/AppIcon.icns`.
 
-The build and unit tests cannot cover this. Run it on the Mac yourself.
+## Screenshots
 
-1. In Terminal.app, turn on Shell > Secure Keyboard Entry. Focus a window of another app (not Terminal).
-   Hold Option and press Tab: the switcher should appear. Release Option: the selected window should come
-   forward.
-2. The menu should show `Secure input: ON (held by Terminal)` and `Hotkey fallback: active`.
-3. Turn Secure Keyboard Entry off. Hold Option, press Tab once, and release Option: the selection should move
-   one step, not two. Repeat with several Tab presses while Option is held: each press should move one step.
+Made with fake data by `scripts/capture-demo-screenshots.sh`; nothing here is a capture of a real desktop.
 
-Record the result of each step. If step 1 fails, the Secure Event Input fallback does not work on this macOS
-version, and the Carbon hotkey assumption under Triggers is wrong.
+| Hop Hints, dark | Hop Hints, light |
+| --- | --- |
+| ![Hop Hints, dark](assets/screenshots/hop-hints-dark.png) | ![Hop Hints, light](assets/screenshots/hop-hints-light.png) |
 
-## Known limits
+| Settings, dark | Settings, light |
+| --- | --- |
+| ![Settings, dark](assets/screenshots/settings-dark.png) | ![Settings, light](assets/screenshots/settings-light.png) |
 
-- **Spaces:** only windows on the current Space are listed (on screen now). Windows on other Spaces are not
-  listed, and switching to them is not supported.
-- **Full-screen windows:** not covered yet; they may be missing or not raised reliably.
-- **Several displays:** by default only the screen under the pointer is listed. Settings > Screens > All screens
-  lists every display; a window is listed under the display that holds its center.
-- **Secure Event Input:** while another app holds it, the event tap gets no key presses. Option+Tab then runs
-  on the Carbon hotkey fallback described under Triggers, which is designed but not yet verified on a real
-  Mac. If that fallback fails, the menu item and Option+Shift+V still open the switcher, and the Diagnostics
-  lines show which path is down. Run the manual test below.
-- **Option+Backspace swallowed during a hold session:** while a hold session runs, Backspace (close), Shift+Backspace
-  (quit app) and `/` (search) are taken by the switcher, with or without Option. Option+Backspace therefore does not
-  reach the app underneath until the session ends.
-- **Option+Tab owned by another app:** if another app registered Option+Tab first, the fallback cannot start
-  and the menu says `taken by another app`.
-- **Hotkey autorepeat:** the Carbon hotkey is assumed to fire once per key press, not on autorepeat. If it
-  repeats, holding Tab under Secure Event Input would move the selection too fast. Not verified.
-- **No log file yet.** The Diagnostics window's shortcut check counts presses only while it is open, and nothing is saved.
-- Raising uses public Accessibility calls only. Some apps ignore AXRaise.
+| Diagnostics, healthy | Diagnostics, Secure Event Input |
+| --- | --- |
+| ![Diagnostics, healthy](assets/screenshots/diagnostics.png) | ![Diagnostics, Secure Event Input](assets/screenshots/diagnostics-secure-input.png) |
+
+## Build and check
+
+```sh
+scripts/check.sh                                       # the one check: build with warnings as errors, tests, static rules
+scripts/build-app.sh                                   # build/MacWindowHopper.app (does not launch it)
+scripts/make-dmg.sh                                    # build/MacWindowHopper-<version>.dmg and its .sha256
+```
+
+`scripts/build-app.sh` writes only `.build/` and `build/MacWindowHopper.app`. It reads the version from the `VERSION`
+file, sets the build number to the git commit count (1 without git), copies `Resources/AppIcon.icns` into the bundle,
+and signs the app ad hoc with the identifier `com.jovylle.macwindowhopper`.
+
+Contributors: see [CONTRIBUTING.md](CONTRIBUTING.md). Release steps: [docs/RELEASING.md](docs/RELEASING.md). How the code
+is organized: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Privacy: [docs/PRIVACY.md](docs/PRIVACY.md). Security
+reports: [SECURITY.md](SECURITY.md).
 
 ## Layout
 
 - `Sources/MacWindowHopperCore/`: pure logic, unit tested (`Tests/MacWindowHopperCoreTests/`).
 - `Sources/MacWindowHopper/`: the app (AppKit, Accessibility, Carbon hotkey, event tap).
-- `scripts/`: test and bundle scripts.
+- `scripts/`: check, test, bundle, DMG, icon and screenshot scripts.
+- `docs/`: architecture, release steps, privacy, decision records.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
