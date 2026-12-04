@@ -5,6 +5,7 @@
 # Ad hoc signing (codesign --sign -) gives the app a new code identity on every build, so macOS may drop
 # the Accessibility grant after a rebuild. Remove the app from the list and add it again when that happens.
 # Only .build/ (SwiftPM) and build/MacWindowHopper.app are written.
+# MWH_SUPPORT_URL and MWH_SUPPORT_KEY (both or neither) set the "Report a problem" endpoint and key in Info.plist.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_INFO="$ROOT/Sources/MacWindowHopper/AppInfo.swift"
@@ -20,6 +21,21 @@ URL_SCHEME="$(read_value urlScheme)"
 if [ -z "$DISPLAY_NAME" ] || [ -z "$BUNDLE_ID" ] || [ -z "$URL_SCHEME" ]; then
     echo "build-app: could not read displayName, bundleIdentifier and urlScheme from AppInfo.swift" >&2
     exit 1
+fi
+
+# "Report a problem" endpoint. Both variables must be set, or neither key is written (the report window then offers
+# Copy report and Open a GitHub issue only). The values go into Info.plist, so they are XML-escaped. Never print them.
+xml_escape() {
+    sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+}
+REPORT_PLIST=""
+if [ -n "${MWH_SUPPORT_URL:-}" ] && [ -n "${MWH_SUPPORT_KEY:-}" ]; then
+    SUPPORT_URL_XML="$(printf '%s' "$MWH_SUPPORT_URL" | xml_escape)"
+    SUPPORT_KEY_XML="$(printf '%s' "$MWH_SUPPORT_KEY" | xml_escape)"
+    REPORT_PLIST="    <key>MWHSupportURL</key>
+    <string>$SUPPORT_URL_XML</string>
+    <key>MWHSupportKey</key>
+    <string>$SUPPORT_KEY_XML</string>"
 fi
 
 cd "$ROOT"
@@ -69,6 +85,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
             </array>
         </dict>
     </array>
+$REPORT_PLIST
 </dict>
 </plist>
 PLIST
