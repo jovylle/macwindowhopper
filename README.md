@@ -30,7 +30,19 @@ Any one of these opens the switcher. They work independently.
 | `macwindowhopper://switch` | Opens the switcher. Run `open "macwindowhopper://switch"` from a terminal or a Shortcut. |
 
 Keys while the switcher is open: Tab / Shift+Tab / ` / Left / Right move; Return switches; Esc cancels.
-Clicking a tile switches to it.
+Clicking a row switches to it.
+
+### Hint letters (Hop Hints)
+
+Every row shows a hint letter in a keycap. Press the letter to jump to that window and switch to it at once.
+
+- Letters are assigned in list order from `ASDFGHJKL`, then `QWERTYUIOP`, then `ZXCVBNM`. The first 26 windows
+  get a hint; a later row has no keycap letter and no key.
+- **Hold session** (Option held): press Option+letter. A letter that is not a hint of a listed row passes through
+  to the app, as usual.
+- **Sticky session** (menu item, Option+Shift+V, URL): the panel has the keyboard, so press the plain letter.
+- The letters are physical key positions on a US keyboard layout. On another layout the keycap shows the letter
+  of the same key, which may not be the character that layout prints.
 
 ### Option+Tab: two paths
 
@@ -47,6 +59,28 @@ Clicking a tile switches to it.
 
 The hotkeys need no Accessibility permission to register. Listing and raising windows still need it.
 This fallback is designed but **not verified on a real Mac yet**; use the manual test below.
+
+## Design: Hop Hints
+
+The switcher panel is called **Hop Hints**. It is a plain list, not a grid of tiles, and it uses no blur or vibrancy.
+
+- **Panel:** solid fill, centered on the current screen, 14 pt corners, soft shadow. Follows the system light or dark
+  appearance. Dark: background `#15130F`, text `#F2EDE3`, secondary `#A39E92`, border `#2B2822`. Light: background
+  `#F6F1E7`, text `#1B1A17`, secondary `#6F6A5E`, border `#DDD5C5`. Accent (amber): `#F2A33A` dark, `#C77A12` light.
+- **Layout:** a header line (`HOP` in amber, the screen name or "This screen", and the window count), then one row
+  per window (44 pt, 2 pt apart), then a footer of key hints. At most 9 rows show; more rows scroll with the
+  selection. The width is 460 pt, shrinking to fit the longest title down to 340 pt.
+- **Row:** hint keycap, app icon, title over the app name, and a **position glyph**: the screen as an outline, with
+  the window's rect filled in it. A full-screen window fills the glyph; a left-half window fills the left half.
+  Windows partly off screen show only their visible part.
+- **Selection:** a 3 pt amber bar on the left edge and a faint amber fill. The keycap is filled amber.
+  Selection changes do not animate.
+- **Motion:** the panel fades in over 90 ms and does not scale. With Reduce Motion on, it appears at once.
+- **Accessibility:** each row is labeled "hint, title, app name" and reports whether it is selected. With no
+  Accessibility grant, the panel says so and the footer points at the Accessibility settings.
+
+The shapes are drawn by `HopHintsView.swift`. The geometry and the hint letters are pure Core logic
+(`WindowGlyph`, `HintAssigner`, `ListViewport`) and are unit tested.
 
 ## Build
 
@@ -100,6 +134,9 @@ exits. It shows no UI and changes nothing. Run it from the build output:
 .build/release/MacWindowHopper --list          # the windows the switcher would list
 .build/release/MacWindowHopper --list --all    # every window Accessibility returned, with the reason for each rejected one
 ```
+
+`MacWindowHopper --render-demo <output.png> [--dark|--light]` draws the Hop Hints panel with eight fake windows
+into a 2x PNG, so the design can be reviewed without a real desktop. It reads no windows and takes no screenshot.
 
 Each line of `--all` starts with `LISTED` or `REJECTED <reason>`. The reason is the first rule that dropped the
 window: `own-window`, `system-app`, `excluded-app`, `minimized`, `app-hidden`, `not-on-screen-now`,

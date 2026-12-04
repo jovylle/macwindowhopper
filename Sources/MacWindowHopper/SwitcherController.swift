@@ -14,6 +14,9 @@
 // - While a hold session runs, the hotkey trigger is asked to register Option+Esc/Return/arrows/grave
 //   (onHoldSessionChanged), and removes them when the session ends.
 // - The list is fixed when the session starts. It uses the screen under the pointer at that moment.
+// - Hop Hints: row N has the letter HintAssigner.letter(forIndex: N). A hint letter commits its row at once.
+//   During a hold session the event tap swallows Option+letter (holdHint) and the hotkey trigger registers the
+//   same letters, so the list's letters are the only ones that are taken. Sticky sessions get plain letters.
 // - Only windows on screen right now are listed (WindowFilter defaults: not on other Spaces, not ghosts).
 //   `MacWindowHopper --list` prints the same list without the UI (ListCommand).
 // - The MRU order is updated when an app activates (its focused window) and when we raise a window.
@@ -41,18 +44,20 @@ final class SwitcherController: HoldInput {
     /// The screen the current list was filtered on; the panel is drawn there.
     private var listingScreen: NSScreen?
     private var mru = MRUOrdering()
+    /// True when the last listing failed for lack of Accessibility, so the panel can point at Settings.
+    private var needsAccessibility = false
     private var showTimer: Timer?
     private let panel = SwitcherPanel()
     private var tabDeduper = PressDeduper()
     private var releaseDetector = OptionReleaseDetector()
     private var releasePoll: Timer?
-    /// Set by AppDelegate. Called with true when a hold session starts and false when it ends, so the hotkey
-    /// trigger can register the keys the session needs.
-    var onHoldSessionChanged: ((Bool) -> Void)?
+    /// Set by AppDelegate. Called with true and the hint letters in use when a hold session starts, and with
+    /// false and no letters when it ends, so the hotkey trigger can register the keys the session needs.
+    var onHoldSessionChanged: ((Bool, [Character]) -> Void)?
 
     init() {
         panel.onCommand = { [weak self] command in self?.handle(command) }
-        panel.onTileClick = { [weak self] index in self?.commit(index: index) }
+        panel.onRowClick = { [weak self] index in self?.commit(index: index) }
         panel.onResignKey = { [weak self] in self?.cancelSticky() }
 
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -101,9 +106,21 @@ final class SwitcherController: HoldInput {
         handle(shift ? .previous : .next)
     }
 
-    /// Keys pressed during a hold session: arrows, grave, Return, Esc.
+    /// Keys pressed during a hold session: arrows, grave, Return, Esc, and Hop Hints letters.
     func holdCommand(_ command: SwitcherCommand) {
         handle(command)
+    }
+
+    /// Option+letter during a hold session. Returns true when the letter is a hint of a listed row, so the
+    /// event tap swallows the key; false lets the key through to the app underneath.
+    func holdHint(_ letter: Character) -> Bool {
+        guard isHoldSessionActive,
+              let index = HintAssigner.index(forLetter: letter),
+              windows.indices.contains(index) else {
+            return false
+        }
+        commit(index: index)
+        return true
     }
 
     /// Option was released: a quick press commits index 1 silently; a visible session commits its selection.
@@ -148,6 +165,10 @@ final class SwitcherController: HoldInput {
             commit(index: selection.index)
         case .cancel:
             endSession()
+        case .hop(let letter):
+            if let index = HintAssigner.index(forLetter: letter), windows.indices.contains(index) {
+                commit(index: index)
+            }
         }
     }
 
@@ -166,13 +187,14 @@ final class SwitcherController: HoldInput {
 
     private func showPanel(takeKeyboard: Bool) {
         guard let screen = listingScreen else { return }
-        panel.present(
-            windows,
+        let content = HopPanelContent.make(
+            windows: windows,
             selectedIndex: selection.index,
             message: message,
-            on: screen,
-            takeKeyboard: takeKeyboard
+            screen: screen,
+            needsAccessibility: needsAccessibility
         )
+        panel.present(content, on: screen, takeKeyboard: takeKeyboard)
     }
 
     private func commit(index: Int) {
@@ -208,14 +230,14 @@ final class SwitcherController: HoldInput {
         releasePoll = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             self?.pollOptionState()
         }
-        onHoldSessionChanged?(true)
+        onHoldSessionChanged?(true, HintAssigner.letters(count: windows.count))
     }
 
     private func stopHoldFallback() {
         guard releasePoll != nil else { return }
         releasePoll?.invalidate()
         releasePoll = nil
-        onHoldSessionChanged?(false)
+        onHoldSessionChanged?(false, [])
     }
 
     private func pollOptionState() {
@@ -240,11 +262,13 @@ final class SwitcherController: HoldInput {
         guard let screen = WindowProvider.screenUnderPointer() else {
             windows = []
             message = "No screen found"
+            needsAccessibility = false
             return
         }
         listingScreen = screen
         DebugLog.writeLastList(ListCommand.report(windows: snapshot, screen: screen, all: true))
-        guard AXIsProcessTrusted() else {
+        needsAccessibility = !AXIsProcessTrusted()
+        guard !needsAccessibility else {
             windows = []
             message = "Grant Accessibility to list windows"
             return

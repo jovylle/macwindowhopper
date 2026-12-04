@@ -11,6 +11,8 @@
 // - Option release is read from flagsChanged. Without it a hold session would never end, so it is the
 //   one event this trigger cannot skip.
 // - Autorepeat Tab presses are swallowed and ignored, so holding Tab does not spin the selection.
+// - Option+letter is a Hop Hints jump only while a hold session runs and the letter is a listed row's hint. Any
+//   other Option+letter passes through unchanged, so it still types into the app underneath.
 // - Needs Accessibility. Without it the tap cannot be created; the health check retries every 2 s, so a
 //   later grant is picked up without a restart.
 // - Under Secure Event Input this tap gets no keyDown events, and Option+Tab then comes from the Carbon hotkey
@@ -26,6 +28,9 @@ protocol HoldInput: AnyObject {
     var isHoldSessionActive: Bool { get }
     func holdTab(shift: Bool)
     func holdCommand(_ command: SwitcherCommand)
+    /// Option+letter during a hold session. Returns true when the letter is a listed row's hint (the key is then
+    /// swallowed); false lets the key pass to the app.
+    func holdHint(_ letter: Character) -> Bool
     func optionReleased()
 }
 
@@ -143,6 +148,12 @@ final class EventTapTrigger {
         if input?.isHoldSessionActive == true,
            let command = SwitcherKey.command(keyCode: keyCode, shift: flags.contains(.maskShift)) {
             input?.holdCommand(command)
+            return nil
+        }
+        // Option+letter during a hold session jumps to that row's Hop Hints letter, when the row exists.
+        if input?.isHoldSessionActive == true, optionOnly,
+           let letter = HintAssigner.letter(forKeyCode: keyCode),
+           input?.holdHint(letter) == true {
             return nil
         }
         return Unmanaged.passUnretained(event)

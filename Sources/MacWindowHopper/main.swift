@@ -6,12 +6,17 @@
 // - The delegate is a top-level constant on purpose: NSApplication holds its delegate weakly.
 // - LSUIElement in Info.plist does the same for the .app; setting the policy here also covers `swift run`.
 // - The --list check must stay above NSApplication.shared: starting the app would create the UI and triggers.
+// - `--render-demo <png> [--dark|--light]` (DemoRender.swift) is checked here too, for the same reason. It draws
+//   fake windows to a PNG, reads no windows and never starts the app.
 
 import AppKit
 
 let arguments = CommandLine.arguments
 if arguments.contains("--list") {
     exit(ListCommand.run(all: arguments.contains("--all")))
+}
+if let flag = arguments.firstIndex(of: "--render-demo") {
+    exit(DemoRender.run(arguments: Array(arguments[(flag + 1)...])))
 }
 
 let application = NSApplication.shared

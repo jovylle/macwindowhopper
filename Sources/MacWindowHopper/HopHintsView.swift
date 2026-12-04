@@ -1,0 +1,559 @@
+// HopHintsView.swift
+// The Hop Hints drawing: one solid panel with a header line, a vertical list of window rows, and a footer of
+// key hints. Each row has a hint keycap, the app icon, the title and app name, and a position glyph showing
+// where the window sits on its screen. Everything is drawn with NSView.draw, so a selection change is instant.
+//
+// Gotchas:
+// - The views are flipped (y grows downward), so layout reads top to bottom. The position glyph is its own
+//   non-flipped view, because WindowGlyph works in Cocoa coordinates (y grows upward).
+// - There is no system shadow and no vibrancy. The panel draws its own shadow inside a margin, so the window
+//   edge does not cut it off. The margin is part of the window size (windowSize(for:)).
+// - Colors come from HopPalette, picked from the appearance that is passed in. The values are the design spec's.
+// - Titles are one line and truncate at the tail. A newline in a title becomes a space.
+// - At most 9 rows show. The visible page follows the selection (ListViewport), and it moves only when the
+//   selection leaves it.
+// - The panel width follows the longest title, from 340 to 460 points. Height follows the visible row count.
+// - Row views report accessibility label "<hint>, <title>, <app name>" and their selected state.
+
+import AppKit
+import MacWindowHopperCore
+
+enum HopMetrics {
+    static let minimumPanelWidth: CGFloat = 340
+    static let maximumPanelWidth: CGFloat = 460
+    /// Room around the panel for its shadow (blur 24, offset 8).
+    static let shadowMargin: CGFloat = 32
+    static let padding: CGFloat = 10
+    static let barHeight: CGFloat = 22
+    static let gap: CGFloat = 6
+    static let rowHeight: CGFloat = 44
+    static let rowSpacing: CGFloat = 2
+    static let maxVisibleRows = 9
+    static let messageHeight: CGFloat = 64
+    static let cornerRadius: CGFloat = 14
+    /// Width taken by the keycap, icon, gaps and glyph, so the title gets the rest of the panel.
+    static let chromeWidth: CGFloat = 158
+    static let keycapSize: CGFloat = 24
+    static let iconSize: CGFloat = 28
+    static let glyphSize = NSSize(width: 30, height: 19)
+    static let selectionBarWidth: CGFloat = 3
+    static let accentFillAlpha: CGFloat = 0.85
+    static let selectionFillAlpha: CGFloat = 0.14
+}
+
+enum HopFonts {
+    static let title = NSFont.systemFont(ofSize: 13, weight: .medium)
+    static let appName = NSFont.systemFont(ofSize: 11, weight: .regular)
+    static let keycap = NSFont.monospacedSystemFont(ofSize: 12, weight: .bold)
+    static let header = NSFont.systemFont(ofSize: 11, weight: .semibold)
+    static let caption = NSFont.systemFont(ofSize: 11, weight: .regular)
+    static let message = NSFont.systemFont(ofSize: 13, weight: .medium)
+
+    /// The height of one line of text in `font`: ascender, descender and leading.
+    static func lineHeight(_ font: NSFont) -> CGFloat {
+        font.ascender - font.descender + font.leading
+    }
+}
+
+/// The colors of one appearance. Hex values come from the Hop Hints design spec.
+struct HopPalette {
+    let background: NSColor
+    let text: NSColor
+    let secondary: NSColor
+    let border: NSColor
+    let accent: NSColor
+    /// The letter on the selected keycap (the keycap is filled with the accent).
+    let keycapText: NSColor
+
+    static let dark = HopPalette(
+        background: NSColor(hopHex: 0x15130F),
+        text: NSColor(hopHex: 0xF2EDE3),
+        secondary: NSColor(hopHex: 0xA39E92),
+        border: NSColor(hopHex: 0x2B2822),
+        accent: NSColor(hopHex: 0xF2A33A),
+        keycapText: NSColor(hopHex: 0x15130F)
+    )
+
+    static let light = HopPalette(
+        background: NSColor(hopHex: 0xF6F1E7),
+        text: NSColor(hopHex: 0x1B1A17),
+        secondary: NSColor(hopHex: 0x6F6A5E),
+        border: NSColor(hopHex: 0xDDD5C5),
+        accent: NSColor(hopHex: 0xC77A12),
+        keycapText: NSColor(hopHex: 0x1B1A17)
+    )
+
+    static func matching(_ appearance: NSAppearance) -> HopPalette {
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+    }
+}
+
+/// One window as the panel shows it.
+struct HopRow {
+    let title: String
+    let appName: String
+    let icon: NSImage
+    /// The window frame in Cocoa coordinates (bottom-left origin).
+    let windowFrame: CGRect
+}
+
+/// Everything the panel draws. The app builds it from live windows; the render demo builds it from fake data.
+struct HopPanelContent {
+    var rows: [HopRow]
+    var selectedIndex: Int
+    /// Shown in the centered message area when there are no rows.
+    var message: String?
+    /// The screen's name, or nil to show "This screen".
+    var screenName: String?
+    /// The screen frame in Cocoa coordinates (bottom-left origin).
+    var screenFrame: CGRect
+    /// With no rows: the footer points at Accessibility settings.
+    var showsAccessibilityHint: Bool
+
+    /// Builds the content for the live switcher: one row per window, with its icon and display title.
+    static func make(
+        windows: [SwitchableWindow],
+        selectedIndex: Int,
+        message: String?,
+        screen: NSScreen,
+        needsAccessibility: Bool
+    ) -> HopPanelContent {
+        let rows = windows.map { window -> HopRow in
+            let raw = window.candidate.title.isEmpty ? window.appName : window.candidate.title
+            let icon = NSRunningApplication(processIdentifier: window.candidate.processID)?.icon
+                ?? NSImage(named: NSImage.applicationIconName)
+                ?? NSImage()
+            return HopRow(
+                title: raw.components(separatedBy: .newlines).joined(separator: " "),
+                appName: window.appName,
+                icon: icon,
+                windowFrame: window.candidate.frame
+            )
+        }
+        return HopPanelContent(
+            rows: rows,
+            selectedIndex: selectedIndex,
+            message: message,
+            screenName: screen.localizedName,
+            screenFrame: screen.frame,
+            showsAccessibilityHint: needsAccessibility
+        )
+    }
+}
+
+/// The whole panel: header, rows (or a message), footer, and the panel background with its shadow.
+final class HopPanelView: NSView {
+    /// Called with the window's index when a row is clicked.
+    var onRowClick: ((Int) -> Void)?
+
+    private var content = HopPanelContent(
+        rows: [],
+        selectedIndex: 0,
+        message: nil,
+        screenName: nil,
+        screenFrame: .zero,
+        showsAccessibilityHint: false
+    )
+    private var palette = HopPalette.dark
+    private var viewportStart = 0
+    private var rowViews: [HopRowView] = []
+
+    override var isFlipped: Bool { true }
+
+    /// The size of the whole window for `content`: the panel plus the shadow margin on every side.
+    static func windowSize(for content: HopPanelContent) -> NSSize {
+        let panel = panelSize(for: content)
+        return NSSize(
+            width: panel.width + HopMetrics.shadowMargin * 2,
+            height: panel.height + HopMetrics.shadowMargin * 2
+        )
+    }
+
+    /// The size of the panel itself, without the shadow margin.
+    static func panelSize(for content: HopPanelContent) -> NSSize {
+        let widest = content.rows.reduce(CGFloat(0)) { max($0, titleWidth($1.title)) }
+        let width = min(
+            max(HopMetrics.chromeWidth + widest, HopMetrics.minimumPanelWidth),
+            HopMetrics.maximumPanelWidth
+        )
+        let listHeight: CGFloat
+        if content.rows.isEmpty {
+            listHeight = HopMetrics.messageHeight
+        } else {
+            let visible = min(content.rows.count, HopMetrics.maxVisibleRows)
+            listHeight = CGFloat(visible) * HopMetrics.rowHeight + CGFloat(visible - 1) * HopMetrics.rowSpacing
+        }
+        let height = HopMetrics.padding * 2 + HopMetrics.barHeight * 2 + HopMetrics.gap * 2 + listHeight
+        return NSSize(width: ceil(width), height: height)
+    }
+
+    /// Shows `content`, using the palette of `appearance`.
+    func configure(_ content: HopPanelContent, appearance: NSAppearance) {
+        self.content = content
+        palette = HopPalette.matching(appearance)
+        viewportStart = ListViewport.start(
+            count: content.rows.count,
+            selected: content.selectedIndex,
+            current: 0,
+            rows: HopMetrics.maxVisibleRows
+        )
+        rebuildRows()
+    }
+
+    /// Moves the selection. The rows are rebuilt only when the visible page changes.
+    func select(_ index: Int) {
+        content.selectedIndex = index
+        let start = ListViewport.start(
+            count: content.rows.count,
+            selected: index,
+            current: viewportStart,
+            rows: HopMetrics.maxVisibleRows
+        )
+        if start == viewportStart {
+            for row in rowViews {
+                row.isSelected = row.index == index
+            }
+        } else {
+            viewportStart = start
+            rebuildRows()
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        palette = HopPalette.matching(effectiveAppearance)
+        for row in rowViews {
+            row.palette = palette
+        }
+        needsDisplay = true
+    }
+
+    private var panelRect: NSRect {
+        let size = Self.panelSize(for: content)
+        return NSRect(x: HopMetrics.shadowMargin, y: HopMetrics.shadowMargin, width: size.width, height: size.height)
+    }
+
+    private func rebuildRows() {
+        for row in rowViews {
+            row.removeFromSuperview()
+        }
+        rowViews = []
+        guard !content.rows.isEmpty else {
+            needsDisplay = true
+            return
+        }
+        let panel = panelRect
+        let innerWidth = panel.width - HopMetrics.padding * 2
+        let firstRowY = panel.minY + HopMetrics.padding + HopMetrics.barHeight + HopMetrics.gap
+        let end = min(viewportStart + HopMetrics.maxVisibleRows, content.rows.count)
+
+        for index in viewportStart..<max(end, viewportStart) {
+            let row = HopRowView(
+                index: index,
+                hint: HintAssigner.letter(forIndex: index),
+                data: content.rows[index],
+                screenFrame: content.screenFrame
+            )
+            row.palette = palette
+            row.isSelected = index == content.selectedIndex
+            row.onClick = { [weak self] clicked in self?.onRowClick?(clicked) }
+            let slot = CGFloat(index - viewportStart)
+            row.frame = NSRect(
+                x: panel.minX + HopMetrics.padding,
+                y: firstRowY + slot * (HopMetrics.rowHeight + HopMetrics.rowSpacing),
+                width: innerWidth,
+                height: HopMetrics.rowHeight
+            )
+            addSubview(row)
+            rowViews.append(row)
+        }
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let panel = panelRect
+        drawBackground(panel)
+        drawHeader(in: panel)
+        if content.rows.isEmpty {
+            drawMessage(in: panel)
+        }
+        drawFooter(in: panel)
+    }
+
+    private func drawBackground(_ panel: NSRect) {
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
+        shadow.shadowBlurRadius = 24
+        shadow.shadowOffset = NSSize(width: 0, height: -8)
+        shadow.set()
+        palette.background.setFill()
+        NSBezierPath(roundedRect: panel, xRadius: HopMetrics.cornerRadius, yRadius: HopMetrics.cornerRadius).fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        let edge = NSBezierPath(
+            roundedRect: panel.insetBy(dx: 0.5, dy: 0.5),
+            xRadius: HopMetrics.cornerRadius - 0.5,
+            yRadius: HopMetrics.cornerRadius - 0.5
+        )
+        edge.lineWidth = 1
+        palette.border.setStroke()
+        edge.stroke()
+    }
+
+    private func drawHeader(in panel: NSRect) {
+        let band = NSRect(
+            x: panel.minX + HopMetrics.padding,
+            y: panel.minY + HopMetrics.padding,
+            width: panel.width - HopMetrics.padding * 2,
+            height: HopMetrics.barHeight
+        )
+        drawText(
+            "HOP",
+            attributes: [.font: HopFonts.header, .foregroundColor: palette.accent, .kern: 2.2],
+            in: band,
+            alignment: .left
+        )
+        let screenName = content.screenName ?? "This screen"
+        let count = content.rows.count
+        let windows = count == 1 ? "1 window" : "\(count) windows"
+        drawText(
+            "\(screenName) · \(windows)",
+            attributes: [.font: HopFonts.caption, .foregroundColor: palette.secondary],
+            in: band,
+            alignment: .right
+        )
+    }
+
+    private func drawMessage(in panel: NSRect) {
+        let area = NSRect(
+            x: panel.minX + HopMetrics.padding,
+            y: panel.minY + HopMetrics.padding + HopMetrics.barHeight + HopMetrics.gap,
+            width: panel.width - HopMetrics.padding * 2,
+            height: HopMetrics.messageHeight
+        )
+        drawText(
+            content.message ?? "No windows on this screen",
+            attributes: [.font: HopFonts.message, .foregroundColor: palette.text],
+            in: area,
+            alignment: .center
+        )
+    }
+
+    private func drawFooter(in panel: NSRect) {
+        let band = NSRect(
+            x: panel.minX + HopMetrics.padding,
+            y: panel.maxY - HopMetrics.padding - HopMetrics.barHeight,
+            width: panel.width - HopMetrics.padding * 2,
+            height: HopMetrics.barHeight
+        )
+        let text: String
+        if !content.rows.isEmpty {
+            text = "⇥ next   ⇧⇥ back   letter hops   ⎋ cancel"
+        } else if content.showsAccessibilityHint {
+            text = "Open Accessibility settings in the menu bar   ⎋ cancel"
+        } else {
+            text = "⎋ cancel"
+        }
+        drawText(text, attributes: [.font: HopFonts.caption, .foregroundColor: palette.secondary], in: band, alignment: .left)
+    }
+
+    private func drawText(
+        _ text: String,
+        attributes: [NSAttributedString.Key: Any],
+        in rect: NSRect,
+        alignment: NSTextAlignment
+    ) {
+        let string = NSAttributedString(string: text, attributes: attributes)
+        let size = string.size()
+        let x: CGFloat
+        switch alignment {
+        case .center: x = rect.midX - size.width / 2
+        case .right: x = rect.maxX - size.width
+        default: x = rect.minX
+        }
+        string.draw(at: NSPoint(x: x, y: rect.midY - size.height / 2))
+    }
+
+    private static func titleWidth(_ title: String) -> CGFloat {
+        (title as NSString).size(withAttributes: [.font: HopFonts.title]).width
+    }
+}
+
+/// One row: hint keycap, app icon, title over app name, and the position glyph. Clicking it reports its index.
+final class HopRowView: NSView {
+    let index: Int
+    var onClick: ((Int) -> Void)?
+    var palette = HopPalette.dark {
+        didSet {
+            glyph.palette = palette
+            needsDisplay = true
+        }
+    }
+    var isSelected = false {
+        didSet {
+            guard oldValue != isSelected else { return }
+            needsDisplay = true
+            setAccessibilitySelected(isSelected)
+        }
+    }
+
+    private let hint: Character?
+    private let data: HopRow
+    private let glyph: WindowGlyphView
+
+    init(index: Int, hint: Character?, data: HopRow, screenFrame: CGRect) {
+        self.index = index
+        self.hint = hint
+        self.data = data
+        self.glyph = WindowGlyphView(windowFrame: data.windowFrame, screenFrame: screenFrame)
+        super.init(frame: .zero)
+        addSubview(glyph)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.row)
+        let spoken = hint.map { "\($0), " } ?? ""
+        setAccessibilityLabel("\(spoken)\(data.title), \(data.appName)")
+        setAccessibilitySelected(isSelected)
+    }
+
+    /// Rows are built in code only; storyboards and nib archives are not used.
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    override var isFlipped: Bool { true }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        glyph.frame = NSRect(
+            x: newSize.width - 12 - HopMetrics.glyphSize.width,
+            y: (newSize.height - HopMetrics.glyphSize.height) / 2,
+            width: HopMetrics.glyphSize.width,
+            height: HopMetrics.glyphSize.height
+        )
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onClick?(index)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let height = bounds.height
+        if isSelected {
+            palette.accent.withAlphaComponent(HopMetrics.selectionFillAlpha).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+            palette.accent.setFill()
+            NSRect(x: 0, y: 0, width: HopMetrics.selectionBarWidth, height: height).fill()
+        }
+
+        let keycap = NSRect(x: 10, y: (height - HopMetrics.keycapSize) / 2, width: HopMetrics.keycapSize, height: HopMetrics.keycapSize)
+        let keycapPath = NSBezierPath(roundedRect: keycap, xRadius: 6, yRadius: 6)
+        let letterColor: NSColor
+        if isSelected {
+            palette.accent.setFill()
+            keycapPath.fill()
+            letterColor = palette.keycapText
+        } else {
+            palette.border.setStroke()
+            keycapPath.lineWidth = 1
+            keycapPath.stroke()
+            letterColor = palette.secondary
+        }
+        if let hint {
+            drawCentered(String(hint), font: HopFonts.keycap, color: letterColor, in: keycap)
+        }
+
+        data.icon.draw(
+            in: NSRect(x: 44, y: (height - HopMetrics.iconSize) / 2, width: HopMetrics.iconSize, height: HopMetrics.iconSize),
+            from: .zero,
+            operation: .sourceOver,
+            fraction: 1,
+            respectFlipped: true,
+            hints: nil
+        )
+
+        let textX: CGFloat = 84
+        let textWidth = bounds.width - 54 - textX
+        let titleHeight = HopFonts.lineHeight(HopFonts.title)
+        let appHeight = HopFonts.lineHeight(HopFonts.appName)
+        let top = (height - (titleHeight + 1 + appHeight)) / 2
+        drawTruncated(
+            data.title,
+            font: HopFonts.title,
+            color: palette.text,
+            in: NSRect(x: textX, y: top, width: textWidth, height: titleHeight)
+        )
+        drawTruncated(
+            data.appName,
+            font: HopFonts.appName,
+            color: palette.secondary,
+            in: NSRect(x: textX, y: top + titleHeight + 1, width: textWidth, height: appHeight)
+        )
+    }
+
+    private func drawCentered(_ text: String, font: NSFont, color: NSColor, in rect: NSRect) {
+        let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
+        let size = string.size()
+        string.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
+    }
+
+    private func drawTruncated(_ text: String, font: NSFont, color: NSColor, in rect: NSRect) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let string = NSAttributedString(
+            string: text,
+            attributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+        )
+        string.draw(in: rect)
+    }
+}
+
+/// The position glyph: the screen as a rounded outline, with the window's rect filled inside it. It is
+/// not flipped, so it uses the Cocoa coordinates that WindowGlyph expects.
+final class WindowGlyphView: NSView {
+    var palette = HopPalette.dark {
+        didSet { needsDisplay = true }
+    }
+    private let windowFrame: CGRect
+    private let screenFrame: CGRect
+
+    init(windowFrame: CGRect, screenFrame: CGRect) {
+        self.windowFrame = windowFrame
+        self.screenFrame = screenFrame
+        super.init(frame: .zero)
+    }
+
+    /// Built in code only; storyboards and nib archives are not used.
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let outline = WindowGlyph.outline(screenSize: screenFrame.size, in: bounds)
+        let frame = NSBezierPath(
+            roundedRect: outline.insetBy(dx: 0.5, dy: 0.5),
+            xRadius: 3,
+            yRadius: 3
+        )
+        frame.lineWidth = 1
+        palette.secondary.setStroke()
+        frame.stroke()
+
+        if let rect = WindowGlyph.windowRect(windowFrame: windowFrame, screenFrame: screenFrame, in: outline) {
+            palette.accent.withAlphaComponent(HopMetrics.accentFillAlpha).setFill()
+            NSBezierPath(rect: rect).fill()
+        }
+    }
+}
+
+private extension NSColor {
+    /// An sRGB color from a 0xRRGGBB value.
+    convenience init(hopHex hex: UInt32) {
+        self.init(
+            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+            green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+}

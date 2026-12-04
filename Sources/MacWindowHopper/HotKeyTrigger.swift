@@ -4,6 +4,7 @@
 //   pair is the fallback for the event tap, which sees no keys while Secure Event Input is on.
 // - Session keys: Option+Esc, Option+Return, Option+Left, Option+Right and Option+` . Registered only while a
 //   hold session is pending or showing, and removed when it ends. They carry the same commands as the tap.
+//   Hop Hints add Option+<letter> for the letters in use by the session's rows (setHoldKeysEnabled).
 //
 // Gotchas:
 // - Registration can fail when another app already owns the combination. The status is kept per key, so
@@ -47,6 +48,11 @@ final class HotKeyTrigger {
     private static let holdTabID: UInt32 = 2
     private static let holdShiftTabID: UInt32 = 3
     private static let holdCommandBaseID: UInt32 = 10
+    /// Hop Hints letters: 100 + the letter's row index (0..25).
+    private static let hintLetterBaseID: UInt32 = 100
+    /// Every id a hold session can register, so the session's keys can all be removed at its end.
+    private static let allSessionIDs: [UInt32] =
+        (0..<5).map { holdCommandBaseID + UInt32($0) } + (0..<26).map { hintLetterBaseID + UInt32($0) }
 
     private static let handler: EventHandlerUPP = { _, event, userData in
         guard let event, let userData else { return OSStatus(eventNotHandledErr) }
@@ -76,6 +82,8 @@ final class HotKeyTrigger {
     private var handlerStatus: OSStatus = noErr
     private var registrations: [UInt32: Registration] = [:]
     private var holdKeysWanted = false
+    /// The Hop Hints letters the running hold session registers (empty when no session runs).
+    private var holdLetters: [Character] = []
 
     init(
         onSticky: @escaping () -> Void,
@@ -107,21 +115,23 @@ final class HotKeyTrigger {
             add(binding)
         }
         if holdKeysWanted {
-            for binding in HotKeyTrigger.sessionBindings() {
+            for binding in HotKeyTrigger.sessionBindings(letters: holdLetters) {
                 add(binding)
             }
         }
     }
 
-    /// Registers the session keys while a hold session runs, and removes them when it ends.
-    func setHoldKeysEnabled(_ enabled: Bool) {
+    /// Registers the session keys while a hold session runs, and removes them all when it ends. `letters` are
+    /// the Hop Hints letters of the session's rows; each gets an Option+letter key.
+    func setHoldKeysEnabled(_ enabled: Bool, letters: [Character] = []) {
         holdKeysWanted = enabled
-        for binding in HotKeyTrigger.sessionBindings() {
-            if enabled {
-                add(binding)
-            } else {
-                remove(id: binding.id)
-            }
+        holdLetters = enabled ? letters : []
+        for id in HotKeyTrigger.allSessionIDs {
+            remove(id: id)
+        }
+        guard enabled else { return }
+        for binding in HotKeyTrigger.sessionBindings(letters: holdLetters) {
+            add(binding)
         }
     }
 
@@ -149,8 +159,8 @@ final class HotKeyTrigger {
     }
 
     /// Option + Esc, Return, Left, Right and grave: the keys a hold session needs. Each maps to the command the
-    /// event tap uses for the same key.
-    private static func sessionBindings() -> [Binding] {
+    /// event tap uses for the same key. Then Option + each Hop Hints letter in `letters`.
+    private static func sessionBindings(letters: [Character]) -> [Binding] {
         let keyCodes: [UInt16] = [
             SwitcherKey.escape,
             SwitcherKey.returnKey,
@@ -166,6 +176,16 @@ final class HotKeyTrigger {
                 keyCode: UInt32(keyCode),
                 modifiers: UInt32(optionKey),
                 target: .holdCommand(command)
+            ))
+        }
+        for letter in letters {
+            guard let index = HintAssigner.index(forLetter: letter),
+                  let keyCode = HintAssigner.keyCode(forLetter: letter) else { continue }
+            bindings.append(Binding(
+                id: hintLetterBaseID + UInt32(index),
+                keyCode: UInt32(keyCode),
+                modifiers: UInt32(optionKey),
+                target: .holdCommand(.hop(letter))
             ))
         }
         return bindings
