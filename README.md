@@ -8,8 +8,12 @@ Status: first runnable version (MVP). Spaces, full-screen windows and settings a
 
 ## Default behavior
 
+- Lists only windows that are **on screen right now**: the same set Mission Control shows for this screen. Windows
+  on other Spaces are not listed.
 - Lists only windows on the **current screen** (the display under the mouse pointer when the switcher opens).
 - Skips **minimized** windows and windows of **hidden** apps (Cmd+H).
+- Skips ghost and helper windows: windows with alpha 0.01 or lower, and windows smaller than 40 points on either
+  side. Apps with no such window on screen do not appear.
 - Lists normal windows only. Never lists its own windows or system overlays (WindowManager, Dock).
 - Most recently used window first.
 
@@ -87,6 +91,22 @@ The menu shows:
 The event tap is checked every 2 seconds and rebuilt when macOS turned it off. It is also rebuilt after sleep
 and after display changes.
 
+## Debugging
+
+`MacWindowHopper --list` prints the windows the switcher would list for the screen under the pointer, then
+exits. It shows no UI and changes nothing. Run it from the build output:
+
+```sh
+.build/release/MacWindowHopper --list          # the windows the switcher would list
+.build/release/MacWindowHopper --list --all    # every window Accessibility returned, with the reason for each rejected one
+```
+
+Each line of `--all` starts with `LISTED` or `REJECTED <reason>`. The reason is the first rule that dropped the
+window: `own-window`, `system-app`, `excluded-app`, `minimized`, `app-hidden`, `not-on-screen-now`,
+`wrong-screen`, `layer`, `alpha` or `too-small`. The command needs Accessibility for the app that runs it (for
+example Terminal). Without it, the command prints one line and exits 1. Window titles are printed as they are;
+redact them before you share the output.
+
 ## Manual test: Secure Event Input
 
 The build and unit tests cannot cover this. Run it on the Mac yourself.
@@ -103,7 +123,8 @@ version, and the Carbon hotkey assumption under Triggers is wrong.
 
 ## Known limits
 
-- **Spaces:** only windows that Accessibility reports are listed. Windows on other Spaces are not covered.
+- **Spaces:** only windows on the current Space are listed (on screen now). Windows on other Spaces are not
+  listed, and switching to them is not supported.
 - **Full-screen windows:** not covered yet; they may be missing or not raised reliably.
 - **Several displays:** the screen is the one under the pointer. Windows on other displays are not listed.
 - **Secure Event Input:** while another app holds it, the event tap gets no key presses. Option+Tab then runs

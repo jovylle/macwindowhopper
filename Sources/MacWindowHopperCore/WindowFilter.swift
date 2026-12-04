@@ -1,14 +1,21 @@
 // WindowFilter.swift
-// Decides which windows the switcher lists. Default rules: only windows on the current screen, not
-// minimized, not hidden (their app is not hidden), normal windows only (layer 0, non-zero size), never our
-// own windows, never system overlays. The options struct carries the settings a later version can change;
-// the app uses only the defaults today.
+// Decides which windows the switcher lists. Default rules: only windows on screen right now (what Mission
+// Control shows: not on other Spaces, not minimized, not in hidden apps), on the current screen, normal
+// windows only (layer 0, alpha above 0.01, at least 40 pt on each side), never our own windows, never system
+// overlays. The options struct carries the settings a later version can change; the app uses only the
+// defaults today. `rejection` names the first rule that drops a window, and `listed` is built on it, so the
+// list and the diagnostic reasons cannot drift apart.
 //
 // Gotchas:
 // - System windows (WindowManager, Dock) are dropped silently. They must never decide whether the switcher
 //   shows: a layer-19 WindowManager window was read as "Mission Control is open" and hid the UI.
 // - Screen membership uses the window CENTER in Cocoa coordinates (bottom-left origin), so a window
 //   straddling two displays belongs to the display that holds its center.
+// - "On screen now" is read by the app from CGWindowList's on-screen list. A window that list does not
+//   contain must arrive with isOnScreenNow = false. A window with no CG layer must arrive with a layer the
+//   filter rejects (the app uses Int.max), never 0, or it would be listed.
+// - Rule order only decides which reason is reported. Identity first (own, system, excluded), then state
+//   (minimized, hidden, on screen now), then geometry (screen, layer, alpha, size).
 // - Pure value logic: no AppKit, no Accessibility. The app converts AX frames before calling this.
 
 import CoreGraphics
@@ -23,6 +30,10 @@ public struct WindowCandidate: Equatable, Sendable {
     public let layer: Int
     public let isMinimized: Bool
     public let isAppHidden: Bool
+    /// True when CGWindowList's on-screen list contains this window right now.
+    public let isOnScreenNow: Bool
+    /// The CG window alpha, from 0 (invisible) to 1. 0 when the window has no CG entry.
+    public let alpha: Double
 
     public init(
         id: UInt32,
@@ -32,7 +43,9 @@ public struct WindowCandidate: Equatable, Sendable {
         frame: CGRect,
         layer: Int,
         isMinimized: Bool,
-        isAppHidden: Bool
+        isAppHidden: Bool,
+        isOnScreenNow: Bool,
+        alpha: Double
     ) {
         self.id = id
         self.processID = processID
@@ -42,6 +55,8 @@ public struct WindowCandidate: Equatable, Sendable {
         self.layer = layer
         self.isMinimized = isMinimized
         self.isAppHidden = isAppHidden
+        self.isOnScreenNow = isOnScreenNow
+        self.alpha = alpha
     }
 }
 
@@ -52,16 +67,28 @@ public enum ScreenScope: Equatable, Sendable {
 
 /// Settings for `WindowFilter`. Add a field here instead of a new function when a setting is added.
 public struct WindowFilterOptions: Equatable, Sendable {
+    /// A listed window needs alpha above this value.
+    public static let defaultMinimumAlpha: Double = 0.01
+    /// A listed window needs at least this width and height, in points.
+    public static let defaultMinimumSide: CGFloat = 40
+
     public var screenScope: ScreenScope
     public var includeMinimized: Bool
     public var includeHidden: Bool
+    /// When true, a window must be on screen right now (not on another Space).
+    public var requireOnScreenNow: Bool
+    public var minimumAlpha: Double
+    public var minimumSide: CGFloat
     public var excludedBundleIDs: Set<String>
 
-    /// The out-of-the-box behavior: current screen, no minimized, no hidden, nothing excluded.
+    /// The out-of-the-box behavior: on screen now, current screen, no minimized, no hidden, nothing excluded.
     public static let defaults = WindowFilterOptions(
         screenScope: .currentScreen,
         includeMinimized: false,
         includeHidden: false,
+        requireOnScreenNow: true,
+        minimumAlpha: WindowFilterOptions.defaultMinimumAlpha,
+        minimumSide: WindowFilterOptions.defaultMinimumSide,
         excludedBundleIDs: []
     )
 
@@ -69,13 +96,34 @@ public struct WindowFilterOptions: Equatable, Sendable {
         screenScope: ScreenScope = .currentScreen,
         includeMinimized: Bool = false,
         includeHidden: Bool = false,
+        requireOnScreenNow: Bool = true,
+        minimumAlpha: Double = WindowFilterOptions.defaultMinimumAlpha,
+        minimumSide: CGFloat = WindowFilterOptions.defaultMinimumSide,
         excludedBundleIDs: Set<String> = []
     ) {
         self.screenScope = screenScope
         self.includeMinimized = includeMinimized
         self.includeHidden = includeHidden
+        self.requireOnScreenNow = requireOnScreenNow
+        self.minimumAlpha = minimumAlpha
+        self.minimumSide = minimumSide
         self.excludedBundleIDs = excludedBundleIDs
     }
+}
+
+/// The first rule that dropped a window. The raw values are printed by `MacWindowHopper --list --all` and
+/// must not change.
+public enum RejectionReason: String, Equatable, Sendable, CaseIterable {
+    case ownWindow = "own-window"
+    case systemApp = "system-app"
+    case excludedApp = "excluded-app"
+    case minimized = "minimized"
+    case appHidden = "app-hidden"
+    case notOnScreenNow = "not-on-screen-now"
+    case wrongScreen = "wrong-screen"
+    case layer = "layer"
+    case alpha = "alpha"
+    case tooSmall = "too-small"
 }
 
 public enum WindowFilter {
@@ -99,17 +147,37 @@ public enum WindowFilter {
         options: WindowFilterOptions = .defaults
     ) -> [WindowCandidate] {
         windows.filter { window in
-            guard window.processID != ownProcessID else { return false }
-            guard window.layer == 0 else { return false }
-            guard window.frame.width > 0, window.frame.height > 0 else { return false }
-            if let bundleID = window.bundleID {
-                guard !systemBundleIDs.contains(bundleID) else { return false }
-                guard !options.excludedBundleIDs.contains(bundleID) else { return false }
-            }
-            guard options.includeMinimized || !window.isMinimized else { return false }
-            guard options.includeHidden || !window.isAppHidden else { return false }
-            return isOnScreen(window, screenFrame: screenFrame, scope: options.screenScope)
+            rejection(for: window, onScreen: screenFrame, ownProcessID: ownProcessID, options: options) == nil
         }
+    }
+
+    /// The first rule that drops the window, or nil when the window is listed.
+    /// - Parameters:
+    ///   - screenFrame: the Cocoa frame of the screen the switcher opens on.
+    ///   - ownProcessID: this app's process ID; its own windows are never listed.
+    public static func rejection(
+        for window: WindowCandidate,
+        onScreen screenFrame: CGRect,
+        ownProcessID: Int32,
+        options: WindowFilterOptions = .defaults
+    ) -> RejectionReason? {
+        if window.processID == ownProcessID { return .ownWindow }
+        if let bundleID = window.bundleID {
+            if systemBundleIDs.contains(bundleID) { return .systemApp }
+            if options.excludedBundleIDs.contains(bundleID) { return .excludedApp }
+        }
+        if !options.includeMinimized, window.isMinimized { return .minimized }
+        if !options.includeHidden, window.isAppHidden { return .appHidden }
+        if options.requireOnScreenNow, !window.isOnScreenNow { return .notOnScreenNow }
+        if !isOnScreen(window, screenFrame: screenFrame, scope: options.screenScope) { return .wrongScreen }
+        if window.layer != 0 { return .layer }
+        if !(window.alpha > options.minimumAlpha) { return .alpha }
+        let size = window.frame.size
+        guard size.width > 0, size.height > 0,
+              size.width >= options.minimumSide, size.height >= options.minimumSide else {
+            return .tooSmall
+        }
+        return nil
     }
 
     private static func isOnScreen(_ window: WindowCandidate, screenFrame: CGRect, scope: ScreenScope) -> Bool {
