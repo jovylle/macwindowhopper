@@ -1,12 +1,17 @@
 // HotKeyTrigger.swift
 // Carbon RegisterEventHotKey keys, which need no Accessibility permission and no event tap. Two groups:
-// - Always on: Option+Shift+V (opens the sticky switcher), and Option+Tab / Option+Shift+Tab. The Option+Tab
-//   pair is the fallback for the event tap, which sees no keys while Secure Event Input is on.
-// - Session keys: Option+Esc, Option+Return, Option+Left, Option+Right and Option+` . Registered only while a
-//   hold session is pending or showing, and removed when it ends. They carry the same commands as the tap.
-//   Hop Hints add Option+<letter> for the letters in use by the session's rows (setHoldKeysEnabled).
+// - Always on: Option+Shift+V (opens the sticky switcher, always Option), and Hold+Tab / Hold+Shift+Tab, where
+//   Hold is the Settings choice (Option by default, or Control). The Hold+Tab pair is the fallback for the event
+//   tap, which sees no keys while Secure Event Input is on.
+// - Session keys: Hold+Esc, Hold+Return, Hold+Left, Hold+Right and Hold+` . Registered only while a hold session
+//   is pending or showing, and removed when it ends. They carry the same commands as the tap.
+//   Hop Hints add Hold+<letter> for the letters in use by the session's rows (setHoldKeysEnabled).
 //
 // Gotchas:
+// - Changing the hold modifier (setHoldModifier) re-registers every key at once. Only a real change does it, so
+//   launch does not register twice.
+// - Control+Tab is also a tab-switching key in many apps. With Control as the hold key the fallback key is
+//   Control+Tab, which those apps may still receive when no session runs. Not checked on the real machine.
 // - Registration can fail when another app already owns the combination. The status is kept per key, so
 //   the menu can say which one failed; the other triggers keep working.
 // - One handler is installed for every key. It reads the hotkey id from the event and dispatches by it.
@@ -52,7 +57,7 @@ final class HotKeyTrigger {
     private static let hintLetterBaseID: UInt32 = 100
     /// Every id a hold session can register, so the session's keys can all be removed at its end.
     private static let allSessionIDs: [UInt32] =
-        (0..<5).map { holdCommandBaseID + UInt32($0) } + (0..<26).map { hintLetterBaseID + UInt32($0) }
+        (0..<5).map { HotKeyTrigger.holdCommandBaseID + UInt32($0) } + (0..<26).map { HotKeyTrigger.hintLetterBaseID + UInt32($0) }
 
     private static let handler: EventHandlerUPP = { _, event, userData in
         guard let event, let userData else { return OSStatus(eventNotHandledErr) }
@@ -84,6 +89,8 @@ final class HotKeyTrigger {
     private var holdKeysWanted = false
     /// The Hop Hints letters the running hold session registers (empty when no session runs).
     private var holdLetters: [Character] = []
+    /// The modifier for the hold keys (Settings). Option+Shift+V never uses it.
+    private var holdModifier: AppSettings.HoldModifier = .option
 
     init(
         onSticky: @escaping () -> Void,
@@ -93,6 +100,13 @@ final class HotKeyTrigger {
         self.onSticky = onSticky
         self.onHoldTab = onHoldTab
         self.onHoldCommand = onHoldCommand
+    }
+
+    /// Changes the hold modifier and registers the keys again. Does nothing when the value is unchanged.
+    func setHoldModifier(_ modifier: AppSettings.HoldModifier) {
+        guard modifier != holdModifier else { return }
+        holdModifier = modifier
+        register()
     }
 
     /// True when Option+Shift+V registered.
@@ -111,11 +125,11 @@ final class HotKeyTrigger {
             remove(id: id)
         }
         installHandlerIfNeeded()
-        for binding in HotKeyTrigger.alwaysOnBindings() {
+        for binding in alwaysOnBindings() {
             add(binding)
         }
         if holdKeysWanted {
-            for binding in HotKeyTrigger.sessionBindings(letters: holdLetters) {
+            for binding in sessionBindings(letters: holdLetters) {
                 add(binding)
             }
         }
@@ -130,37 +144,39 @@ final class HotKeyTrigger {
             remove(id: id)
         }
         guard enabled else { return }
-        for binding in HotKeyTrigger.sessionBindings(letters: holdLetters) {
+        for binding in sessionBindings(letters: holdLetters) {
             add(binding)
         }
     }
 
-    private static func alwaysOnBindings() -> [Binding] {
-        [
+    private func alwaysOnBindings() -> [Binding] {
+        let hold = holdModifier.carbonModifier
+        return [
             Binding(
-                id: stickyID,
+                id: HotKeyTrigger.stickyID,
                 keyCode: UInt32(kVK_ANSI_V),
                 modifiers: UInt32(optionKey | shiftKey),
                 target: .openSticky
             ),
             Binding(
-                id: holdTabID,
+                id: HotKeyTrigger.holdTabID,
                 keyCode: UInt32(SwitcherKey.tab),
-                modifiers: UInt32(optionKey),
+                modifiers: UInt32(hold),
                 target: .holdTab(shift: false)
             ),
             Binding(
-                id: holdShiftTabID,
+                id: HotKeyTrigger.holdShiftTabID,
                 keyCode: UInt32(SwitcherKey.tab),
-                modifiers: UInt32(optionKey | shiftKey),
+                modifiers: UInt32(hold | shiftKey),
                 target: .holdTab(shift: true)
             )
         ]
     }
 
-    /// Option + Esc, Return, Left, Right and grave: the keys a hold session needs. Each maps to the command the
-    /// event tap uses for the same key. Then Option + each Hop Hints letter in `letters`.
-    private static func sessionBindings(letters: [Character]) -> [Binding] {
+    /// Hold + Esc, Return, Left, Right and grave: the keys a hold session needs. Each maps to the command the
+    /// event tap uses for the same key. Then Hold + each Hop Hints letter in `letters`.
+    private func sessionBindings(letters: [Character]) -> [Binding] {
+        let hold = holdModifier.carbonModifier
         let keyCodes: [UInt16] = [
             SwitcherKey.escape,
             SwitcherKey.returnKey,
@@ -172,9 +188,9 @@ final class HotKeyTrigger {
         for (offset, keyCode) in keyCodes.enumerated() {
             guard let command = SwitcherKey.command(keyCode: keyCode, shift: false) else { continue }
             bindings.append(Binding(
-                id: holdCommandBaseID + UInt32(offset),
+                id: HotKeyTrigger.holdCommandBaseID + UInt32(offset),
                 keyCode: UInt32(keyCode),
-                modifiers: UInt32(optionKey),
+                modifiers: UInt32(hold),
                 target: .holdCommand(command)
             ))
         }
@@ -182,9 +198,9 @@ final class HotKeyTrigger {
             guard let index = HintAssigner.index(forLetter: letter),
                   let keyCode = HintAssigner.keyCode(forLetter: letter) else { continue }
             bindings.append(Binding(
-                id: hintLetterBaseID + UInt32(index),
+                id: HotKeyTrigger.hintLetterBaseID + UInt32(index),
                 keyCode: UInt32(keyCode),
-                modifiers: UInt32(optionKey),
+                modifiers: UInt32(hold),
                 target: .holdCommand(.hop(letter))
             ))
         }

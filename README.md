@@ -4,7 +4,7 @@ A macOS window switcher for the current screen. Hold Option and press Tab to see
 under your pointer, press Tab to move through them, and release Option to bring the selected window forward.
 It is a menu bar app with no Dock icon and no dependencies.
 
-Status: first runnable version (MVP). Spaces, full-screen windows and settings are not done yet.
+Status: first runnable version (MVP), with a Settings window. Spaces are not done yet.
 
 ## Default behavior
 
@@ -81,6 +81,29 @@ The switcher panel is called **Hop Hints**. It is a plain list, not a grid of ti
 
 The shapes are drawn by `HopHintsView.swift`. The geometry and the hint letters are pure Core logic
 (`WindowGlyph`, `HintAssigner`, `ListViewport`) and are unit tested.
+
+## Settings
+
+Open them from the menu bar item (Settings..., Command-comma), or with `macwindowhopper://settings`. Every change
+applies to the next switcher session. Settings are stored in UserDefaults under keys prefixed `mwh.`.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Launch at login | off | Starts the app at login (SMAppService). An error is shown inline. |
+| Show menu bar icon | on | Hides the menu bar item. Then open Settings with `macwindowhopper://settings` or by launching the app again. |
+| Include minimized windows | off | Lists minimized windows too. |
+| Include windows of hidden apps | off | Lists windows of hidden apps (Cmd+H) too. |
+| Include full-screen windows | on | Lists full-screen windows. Turn off to drop them. |
+| Excluded apps | none | Apps whose windows are never listed. Add running apps with "Add app..."; remove them with Remove. |
+| Order | Recently used | Recently used keeps the most recent window first. By app groups each app's windows together, apps ordered by their most recent window. |
+| Quick-press delay | 100 ms | How long Hold+Tab waits before the panel shows (0 to 500 ms, steps of 10). |
+| Hold key | Option | Option or Control. It starts and holds the switcher (Hold+Tab, Hold+letter). Option+Shift+V always opens it. |
+| Theme | System | System, Dark or Light. Applies to the switcher panel only. |
+| Row density | Regular | Regular (44 pt rows) or Compact (36 pt rows). |
+| Show position glyph | on | Shows the small screen diagram on each row. |
+| Show app name | on | Shows the app name under each window title. |
+
+Preview the Settings layout without a desktop: `MacWindowHopper --render-demo-settings out.png [--dark|--light]`.
 
 ## Build
 

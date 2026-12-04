@@ -8,6 +8,8 @@
 // - The --list check must stay above NSApplication.shared: starting the app would create the UI and triggers.
 // - `--render-demo <png> [--dark|--light]` (DemoRender.swift) is checked here too, for the same reason. It draws
 //   fake windows to a PNG, reads no windows and never starts the app.
+// - `--render-demo-settings <png> [--dark|--light]` (DemoSettingsRender.swift) renders the Settings form with the
+//   default values, the same way. It reads no preferences and no running apps.
 
 import AppKit
 
@@ -17,6 +19,9 @@ if arguments.contains("--list") {
 }
 if let flag = arguments.firstIndex(of: "--render-demo") {
     exit(DemoRender.run(arguments: Array(arguments[(flag + 1)...])))
+}
+if let flag = arguments.firstIndex(of: "--render-demo-settings") {
+    exit(DemoSettingsRender.run(arguments: Array(arguments[(flag + 1)...])))
 }
 
 let application = NSApplication.shared

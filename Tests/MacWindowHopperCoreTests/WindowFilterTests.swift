@@ -1,7 +1,11 @@
 // WindowFilterTests.swift
 // The default window filter: on screen now, current screen only, not minimized, not hidden, normal windows
 // only (layer 0, alpha, minimum size), own windows and system overlays never listed. Also covers the
-// rejection reasons that `--list --all` prints.
+// rejection reasons that `--list --all` prints, and the settings that include minimized, hidden or full-screen
+// windows (each of those is exempt from the on-screen-now rule only when its setting includes it).
+//
+// Gotchas:
+// - The fixture's defaults are the out-of-the-box settings. A test that needs a setting passes it explicitly.
 
 import CoreGraphics
 import Testing
@@ -22,7 +26,8 @@ struct WindowFilterTests {
         minimized: Bool = false,
         hidden: Bool = false,
         onScreenNow: Bool = true,
-        alpha: Double = 1
+        alpha: Double = 1,
+        fullscreen: Bool = false
     ) -> WindowCandidate {
         WindowCandidate(
             id: id,
@@ -34,7 +39,8 @@ struct WindowFilterTests {
             isMinimized: minimized,
             isAppHidden: hidden,
             isOnScreenNow: onScreenNow,
-            alpha: alpha
+            alpha: alpha,
+            isFullscreen: fullscreen
         )
     }
 
@@ -196,6 +202,67 @@ struct WindowFilterTests {
         #expect(RejectionReason.notOnScreenNow.rawValue == "not-on-screen-now")
         #expect(RejectionReason.systemApp.rawValue == "system-app")
         #expect(RejectionReason.tooSmall.rawValue == "too-small")
-        #expect(RejectionReason.allCases.count == 10)
+        #expect(RejectionReason.fullscreen.rawValue == "fullscreen")
+        #expect(RejectionReason.allCases.count == 11)
+    }
+
+    // MARK: Settings that include windows the defaults drop
+
+    @Test func minimizedWindowNotOnScreenNowIsListedWhenMinimizedIsIncluded() {
+        // A minimized window is not in CGWindowList's on-screen list. With includeMinimized it is still listed.
+        let options = WindowFilterOptions(includeMinimized: true)
+        let minimized = Self.window(id: 1, minimized: true, onScreenNow: false)
+        #expect(Self.listed([minimized], options: options) == [1])
+    }
+
+    @Test func minimizedWindowNotOnScreenNowStaysExcludedByDefault() {
+        let minimized = Self.window(id: 1, minimized: true, onScreenNow: false)
+        #expect(Self.reason(minimized) == .minimized)
+        #expect(Self.listed([minimized]) == [])
+    }
+
+    @Test func hiddenAppWindowNotOnScreenNowIsListedWhenHiddenIsIncluded() {
+        let options = WindowFilterOptions(includeHidden: true)
+        let hidden = Self.window(id: 1, hidden: true, onScreenNow: false)
+        #expect(Self.listed([hidden], options: options) == [1])
+    }
+
+    @Test func hiddenAppWindowStaysExcludedWhenOnlyMinimizedIsIncluded() {
+        // includeMinimized does not include windows of hidden apps, so the hidden rule still drops it.
+        let options = WindowFilterOptions(includeMinimized: true)
+        let hidden = Self.window(id: 1, hidden: true, onScreenNow: false)
+        #expect(Self.reason(hidden, options: options) == .appHidden)
+    }
+
+    @Test func notOnScreenNowIsStillExcludedForPlainWindowsWhenOptionsInclude() {
+        // Other-Space windows that are neither minimized nor hidden keep being dropped.
+        let options = WindowFilterOptions(includeMinimized: true, includeHidden: true)
+        let otherSpace = Self.window(id: 1, onScreenNow: false)
+        #expect(Self.reason(otherSpace, options: options) == .notOnScreenNow)
+    }
+
+    // MARK: Full screen
+
+    @Test func fullscreenWindowIsListedByDefault() {
+        let fullscreen = Self.window(id: 1, frame: Self.primary, fullscreen: true)
+        #expect(Self.listed([fullscreen]) == [1])
+        #expect(Self.reason(fullscreen) == nil)
+    }
+
+    @Test func fullscreenWindowIsDroppedWhenIncludeFullscreenIsOff() {
+        let options = WindowFilterOptions(includeFullscreen: false)
+        let fullscreen = Self.window(id: 1, frame: Self.primary, fullscreen: true)
+        #expect(Self.reason(fullscreen, options: options) == .fullscreen)
+        #expect(Self.listed([fullscreen], options: options) == [])
+    }
+
+    @Test func nonFullscreenWindowIsListedWhenIncludeFullscreenIsOff() {
+        let options = WindowFilterOptions(includeFullscreen: false)
+        #expect(Self.listed([Self.window(id: 1)], options: options) == [1])
+    }
+
+    @Test func fullscreenDefaultsMatchTheOldBehavior() {
+        #expect(WindowFilterOptions.defaults.includeFullscreen)
+        #expect(WindowFilterOptions() == WindowFilterOptions.defaults)
     }
 }

@@ -2,9 +2,10 @@
 // Decides which windows the switcher lists. Default rules: only windows on screen right now (what Mission
 // Control shows: not on other Spaces, not minimized, not in hidden apps), on the current screen, normal
 // windows only (layer 0, alpha above 0.01, at least 40 pt on each side), never our own windows, never system
-// overlays. The options struct carries the settings a later version can change; the app uses only the
-// defaults today. `rejection` names the first rule that drops a window, and `listed` is built on it, so the
-// list and the diagnostic reasons cannot drift apart.
+// overlays. Settings (WindowFilterOptions, built from AppSettings) can include minimized and hidden windows,
+// and can drop full-screen windows. An option that includes a window also exempts it from the on-screen-now
+// rule, so the rule does not hide what the user asked for. `rejection` names the first rule that drops a
+// window, and `listed` is built on it, so the list and the diagnostic reasons cannot drift apart.
 //
 // Gotchas:
 // - System windows (WindowManager, Dock) are dropped silently. They must never decide whether the switcher
@@ -15,7 +16,10 @@
 //   contain must arrive with isOnScreenNow = false. A window with no CG layer must arrive with a layer the
 //   filter rejects (the app uses Int.max), never 0, or it would be listed.
 // - Rule order only decides which reason is reported. Identity first (own, system, excluded), then state
-//   (minimized, hidden, on screen now), then geometry (screen, layer, alpha, size).
+//   (minimized, hidden, on screen now, full screen), then geometry (screen, layer, alpha, size).
+// - A minimized window is not in CGWindowList's on-screen list, so with includeMinimized the app must still
+//   read its CG layer and alpha (not Int.max), or the layer rule drops it. WindowProvider reads all windows.
+// - Full-screen windows (isFullscreen, from AXFullScreen) are listed by default; includeFullscreen = false drops them.
 // - Pure value logic: no AppKit, no Accessibility. The app converts AX frames before calling this.
 
 import CoreGraphics
@@ -34,6 +38,8 @@ public struct WindowCandidate: Equatable, Sendable {
     public let isOnScreenNow: Bool
     /// The CG window alpha, from 0 (invisible) to 1. 0 when the window has no CG entry.
     public let alpha: Double
+    /// True when Accessibility reports the window as full screen (AXFullScreen).
+    public let isFullscreen: Bool
 
     public init(
         id: UInt32,
@@ -45,7 +51,8 @@ public struct WindowCandidate: Equatable, Sendable {
         isMinimized: Bool,
         isAppHidden: Bool,
         isOnScreenNow: Bool,
-        alpha: Double
+        alpha: Double,
+        isFullscreen: Bool = false
     ) {
         self.id = id
         self.processID = processID
@@ -57,6 +64,7 @@ public struct WindowCandidate: Equatable, Sendable {
         self.isAppHidden = isAppHidden
         self.isOnScreenNow = isOnScreenNow
         self.alpha = alpha
+        self.isFullscreen = isFullscreen
     }
 }
 
@@ -75,17 +83,22 @@ public struct WindowFilterOptions: Equatable, Sendable {
     public var screenScope: ScreenScope
     public var includeMinimized: Bool
     public var includeHidden: Bool
-    /// When true, a window must be on screen right now (not on another Space).
+    /// When false, full-screen windows are dropped. True (listed) by default.
+    public var includeFullscreen: Bool
+    /// When true, a window must be on screen right now (not on another Space). A minimized window is exempt
+    /// when includeMinimized is set, and a window of a hidden app is exempt when includeHidden is set.
     public var requireOnScreenNow: Bool
     public var minimumAlpha: Double
     public var minimumSide: CGFloat
     public var excludedBundleIDs: Set<String>
 
-    /// The out-of-the-box behavior: on screen now, current screen, no minimized, no hidden, nothing excluded.
+    /// The out-of-the-box behavior: on screen now, current screen, no minimized, no hidden, full screen listed,
+    /// nothing excluded.
     public static let defaults = WindowFilterOptions(
         screenScope: .currentScreen,
         includeMinimized: false,
         includeHidden: false,
+        includeFullscreen: true,
         requireOnScreenNow: true,
         minimumAlpha: WindowFilterOptions.defaultMinimumAlpha,
         minimumSide: WindowFilterOptions.defaultMinimumSide,
@@ -96,6 +109,7 @@ public struct WindowFilterOptions: Equatable, Sendable {
         screenScope: ScreenScope = .currentScreen,
         includeMinimized: Bool = false,
         includeHidden: Bool = false,
+        includeFullscreen: Bool = true,
         requireOnScreenNow: Bool = true,
         minimumAlpha: Double = WindowFilterOptions.defaultMinimumAlpha,
         minimumSide: CGFloat = WindowFilterOptions.defaultMinimumSide,
@@ -104,6 +118,7 @@ public struct WindowFilterOptions: Equatable, Sendable {
         self.screenScope = screenScope
         self.includeMinimized = includeMinimized
         self.includeHidden = includeHidden
+        self.includeFullscreen = includeFullscreen
         self.requireOnScreenNow = requireOnScreenNow
         self.minimumAlpha = minimumAlpha
         self.minimumSide = minimumSide
@@ -120,6 +135,7 @@ public enum RejectionReason: String, Equatable, Sendable, CaseIterable {
     case minimized = "minimized"
     case appHidden = "app-hidden"
     case notOnScreenNow = "not-on-screen-now"
+    case fullscreen = "fullscreen"
     case wrongScreen = "wrong-screen"
     case layer = "layer"
     case alpha = "alpha"
@@ -168,7 +184,10 @@ public enum WindowFilter {
         }
         if !options.includeMinimized, window.isMinimized { return .minimized }
         if !options.includeHidden, window.isAppHidden { return .appHidden }
-        if options.requireOnScreenNow, !window.isOnScreenNow { return .notOnScreenNow }
+        if options.requireOnScreenNow, !window.isOnScreenNow, !isExemptFromOnScreenRule(window, options) {
+            return .notOnScreenNow
+        }
+        if !options.includeFullscreen, window.isFullscreen { return .fullscreen }
         if !isOnScreen(window, screenFrame: screenFrame, scope: options.screenScope) { return .wrongScreen }
         if window.layer != 0 { return .layer }
         if !(window.alpha > options.minimumAlpha) { return .alpha }
@@ -178,6 +197,11 @@ public enum WindowFilter {
             return .tooSmall
         }
         return nil
+    }
+
+    /// A window the user asked to include (minimized or hidden-app) is not hidden by the on-screen-now rule.
+    private static func isExemptFromOnScreenRule(_ window: WindowCandidate, _ options: WindowFilterOptions) -> Bool {
+        (options.includeMinimized && window.isMinimized) || (options.includeHidden && window.isAppHidden)
     }
 
     private static func isOnScreen(_ window: WindowCandidate, screenFrame: CGRect, scope: ScreenScope) -> Bool {

@@ -3,8 +3,10 @@
 // and ends. Every trigger (event tap, hotkey, menu item, URL) calls into here.
 //
 // Gotchas:
-// - Hold sessions (Option+Tab) show the panel only after the 100 ms quick-press delay. Released sooner, the
-//   session commits index 1 without ever showing UI.
+// - Hold sessions (Hold+Tab, Hold = Option or Control, see Settings) show the panel only after the quick-press
+//   delay (Settings, 100 ms by default). Released sooner, the session commits index 1 without ever showing UI.
+// - Settings are copied once, when a session starts (`session`). Filter, order, delay, theme, density and the
+//   hold key all come from that copy, so a change applies to the next session, never mid-session.
 // - Hold sessions never take the keyboard, so keys still reach the app underneath. Sticky sessions (menu,
 //   hotkey, URL) make the panel key so Tab, arrows, Return and Esc work.
 // - Under Secure Event Input the event tap gets no keys, so Option+Tab also arrives from a Carbon hotkey.
@@ -17,10 +19,10 @@
 // - Hop Hints: row N has the letter HintAssigner.letter(forIndex: N). A hint letter commits its row at once.
 //   During a hold session the event tap swallows Option+letter (holdHint) and the hotkey trigger registers the
 //   same letters, so the list's letters are the only ones that are taken. Sticky sessions get plain letters.
-// - Only windows on screen right now are listed (WindowFilter defaults: not on other Spaces, not ghosts).
-//   `MacWindowHopper --list` prints the same list without the UI (ListCommand).
+// - Only windows on screen right now are listed, plus any minimized or hidden-app windows the settings include
+//   (WindowFilter). `MacWindowHopper --list` prints the list with the default settings (ListCommand).
 // - The MRU order is updated when an app activates (its focused window) and when we raise a window.
-//   Never sort by CG z-order here.
+//   Never sort by CG z-order here. The "by app" order (Settings) regroups that MRU order (AppGrouping).
 // - Our own windows are never listed, and the switcher never reacts to system windows.
 
 import AppKit
@@ -37,6 +39,9 @@ final class SwitcherController: HoldInput {
         case sticky
     }
 
+    private let settings: SettingsStore
+    /// The settings copied at the start of the current session (or the defaults while idle).
+    private var session = AppSettings.defaults
     private var phase: Phase = .idle
     private var windows: [SwitchableWindow] = []
     private var selection = SwitcherSelection(count: 0)
@@ -55,7 +60,8 @@ final class SwitcherController: HoldInput {
     /// false and no letters when it ends, so the hotkey trigger can register the keys the session needs.
     var onHoldSessionChanged: ((Bool, [Character]) -> Void)?
 
-    init() {
+    init(settings: SettingsStore) {
+        self.settings = settings
         panel.onCommand = { [weak self] command in self?.handle(command) }
         panel.onRowClick = { [weak self] index in self?.commit(index: index) }
         panel.onResignKey = { [weak self] in self?.cancelSticky() }
@@ -90,6 +96,7 @@ final class SwitcherController: HoldInput {
         // The event tap and the Carbon hotkey can both report one press. Only the first one counts.
         guard tabDeduper.accept(at: started) else { return }
         if case .idle = phase {
+            session = settings.current
             load()
             guard !windows.isEmpty || message != nil else { return }
             let opening = SwitcherSelection.openingIndex(count: windows.count)
@@ -97,7 +104,8 @@ final class SwitcherController: HoldInput {
             if shift { selection.previous() }
             phase = .pending(startedAt: started)
             startHoldFallback()
-            let remaining = SwitcherSelection.quickPressThreshold - (ProcessInfo.processInfo.systemUptime - started)
+            let delay = TimeInterval(session.showDelayMilliseconds) / 1000
+            let remaining = delay - (ProcessInfo.processInfo.systemUptime - started)
             showTimer = Timer.scheduledTimer(withTimeInterval: max(0, remaining), repeats: false) { [weak self] _ in
                 self?.showIfStillPending()
             }
@@ -138,6 +146,7 @@ final class SwitcherController: HoldInput {
         if phase != .idle {
             endSession()
         }
+        session = settings.current
         load()
         selection = SwitcherSelection(count: windows.count, index: SwitcherSelection.openingIndex(count: windows.count))
         phase = .sticky
@@ -187,13 +196,20 @@ final class SwitcherController: HoldInput {
 
     private func showPanel(takeKeyboard: Bool) {
         guard let screen = listingScreen else { return }
+        let layout = HopLayout(
+            density: session.density,
+            showsGlyph: session.showPositionGlyph,
+            showsAppName: session.showAppName
+        )
         let content = HopPanelContent.make(
             windows: windows,
             selectedIndex: selection.index,
             message: message,
             screen: screen,
-            needsAccessibility: needsAccessibility
+            needsAccessibility: needsAccessibility,
+            layout: layout
         )
+        panel.appearance = session.theme.panelAppearance
         panel.present(content, on: screen, takeKeyboard: takeKeyboard)
     }
 
@@ -241,15 +257,16 @@ final class SwitcherController: HoldInput {
     }
 
     private func pollOptionState() {
-        let optionHeld = CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate)
-        if releaseDetector.isReleased(optionHeldNow: optionHeld) {
+        let holdHeld = CGEventSource.flagsState(.combinedSessionState).contains(session.holdModifier.eventFlag)
+        if releaseDetector.isReleased(optionHeldNow: holdHeld) {
             optionReleased()
         }
     }
 
     // MARK: Listing
 
-    /// Reads the windows, keeps the default ones on the current screen, and sorts them by MRU.
+    /// Reads the windows, keeps the ones the session's settings allow on the current screen, and sorts them by MRU
+    /// (or by app, when the session's order says so).
     private func load() {
         let snapshot = WindowProvider.snapshot()
         // An empty snapshot means Accessibility is off or the read failed; keep the recency list in that case.
@@ -277,11 +294,17 @@ final class SwitcherController: HoldInput {
             snapshot.map(\.candidate),
             onScreen: screen.frame,
             ownProcessID: WindowProvider.ownProcessID,
-            options: .defaults
+            options: session.filterOptions
         )
         let byID = Dictionary(snapshot.map { ($0.candidate.id, $0) }, uniquingKeysWith: { first, _ in first })
         let found = listed.compactMap { byID[$0.id] }
-        windows = mru.sorted(found) { $0.candidate.id }
+        let recent = mru.sorted(found) { $0.candidate.id }
+        switch session.order {
+        case .recentlyUsed:
+            windows = recent
+        case .byApp:
+            windows = AppGrouping.groupedByApp(recent) { $0.candidate.processID }
+        }
         message = windows.isEmpty ? "No windows on this screen" : nil
     }
 

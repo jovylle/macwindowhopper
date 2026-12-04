@@ -1,0 +1,231 @@
+// SettingsView.swift
+// The Settings form (SwiftUI): sections General, Windows, Behavior, Appearance and About, in a fixed 460 pt
+// width. Every control writes straight to SettingsStore, so changes apply live. Standard controls only (Toggle,
+// Picker, Stepper, Menu), with the Hop Hints accent as the tint.
+//
+// Gotchas:
+// - Launch at login is SMAppService, not UserDefaults. A failed register or unregister shows its text inline and
+//   the toggle keeps the real state; nothing crashes.
+// - Hiding the menu bar icon shows a note with the way back (macwindowhopper://settings, or launching the app
+//   again). The note is shown while the window is open after the icon was turned off; it is not stored.
+// - "Add app..." lists running regular apps that are not excluded yet, read when the menu is built. The render
+//   demo passes an empty list, so it reads no running apps.
+// - Theme here is only the value; the panel applies it (SwitcherController). This window keeps the system look.
+
+import AppKit
+import MacWindowHopperCore
+import SwiftUI
+
+/// The running apps the "Add app..." menu offers, and the names of excluded apps.
+enum RunningApps {
+    struct Choice: Identifiable {
+        let bundleID: String
+        let name: String
+        let icon: NSImage
+
+        var id: String { bundleID }
+    }
+
+    /// Regular running apps that are not excluded yet and are not this app, sorted by name.
+    static func choices(excluding excluded: Set<String>) -> [Choice] {
+        var seen = Set<String>()
+        return NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { app -> Choice? in
+                guard let bundleID = app.bundleIdentifier,
+                      bundleID != AppInfo.bundleIdentifier,
+                      !excluded.contains(bundleID),
+                      seen.insert(bundleID).inserted else {
+                    return nil
+                }
+                let icon = app.icon ?? NSImage(named: NSImage.applicationIconName) ?? NSImage()
+                icon.size = NSSize(width: 16, height: 16)
+                return Choice(bundleID: bundleID, name: app.localizedName ?? bundleID, icon: icon)
+            }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// The app's name for a bundle ID: its running name, else its installed name, else the bundle ID.
+    static func name(for bundleID: String) -> String {
+        if let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleID }),
+           let name = running.localizedName {
+            return name
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            return FileManager.default.displayName(atPath: url.path)
+        }
+        return bundleID
+    }
+}
+
+extension AppSettings.Theme {
+    var title: String {
+        switch self {
+        case .system: return "System"
+        case .dark: return "Dark"
+        case .light: return "Light"
+        }
+    }
+}
+
+extension AppSettings.Density {
+    var title: String {
+        switch self {
+        case .regular: return "Regular"
+        case .compact: return "Compact"
+        }
+    }
+}
+
+extension SettingsStore {
+    /// A two-way binding to one setting. Writing it goes through `update`, so it is saved and published.
+    func binding<Value>(_ keyPath: WritableKeyPath<AppSettings, Value>) -> Binding<Value> {
+        Binding(
+            get: { self.settings[keyPath: keyPath] },
+            set: { newValue in self.update { $0[keyPath: keyPath] = newValue } }
+        )
+    }
+}
+
+struct SettingsView: View {
+    /// The fixed width of the window and the form.
+    static let width: CGFloat = 460
+    /// Hop Hints accent (0xF2A33A), used as the control tint.
+    static let accent = Color(red: 0.95, green: 0.64, blue: 0.23)
+
+    @ObservedObject var store: SettingsStore
+    /// Returns the apps the "Add app..." menu offers, given the excluded bundle IDs.
+    let runningApps: (Set<String>) -> [RunningApps.Choice]
+
+    @State private var loginError: String?
+    @State private var showsHiddenIconNote = false
+
+    var body: some View {
+        Form {
+            Section("General") {
+                Toggle("Launch at login", isOn: launchAtLoginBinding)
+                if let loginError {
+                    Text(loginError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+                Toggle("Show menu bar icon", isOn: menuBarIconBinding)
+                if showsHiddenIconNote {
+                    Text("Open Settings again with macwindowhopper://settings or by launching the app again.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section("Windows") {
+                Toggle("Include minimized windows", isOn: store.binding(\.includeMinimized))
+                Toggle("Include windows of hidden apps", isOn: store.binding(\.includeHidden))
+                Toggle("Include full-screen windows", isOn: store.binding(\.includeFullscreen))
+                Picker("Order", selection: store.binding(\.order)) {
+                    Text("Recently used").tag(AppSettings.WindowOrder.recentlyUsed)
+                    Text("By app").tag(AppSettings.WindowOrder.byApp)
+                }
+                excludedApps
+            }
+            Section("Behavior") {
+                Stepper(value: store.binding(\.showDelayMilliseconds), in: AppSettings.showDelayRange, step: 10) {
+                    Text("Quick-press delay: \(store.settings.showDelayMilliseconds) ms")
+                }
+                Picker("Hold key", selection: store.binding(\.holdModifier)) {
+                    ForEach(AppSettings.HoldModifier.allCases, id: \.self) { modifier in
+                        Text(modifier.displayName).tag(modifier)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text("Option+Shift+V always opens the switcher.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Appearance") {
+                Picker("Theme", selection: store.binding(\.theme)) {
+                    ForEach(AppSettings.Theme.allCases, id: \.self) { theme in
+                        Text(theme.title).tag(theme)
+                    }
+                }
+                Picker("Row density", selection: store.binding(\.density)) {
+                    ForEach(AppSettings.Density.allCases, id: \.self) { density in
+                        Text(density.title).tag(density)
+                    }
+                }
+                Toggle("Show position glyph", isOn: store.binding(\.showPositionGlyph))
+                Toggle("Show app name", isOn: store.binding(\.showAppName))
+            }
+            Section("About") {
+                LabeledContent("Name", value: AppInfo.displayName)
+                LabeledContent("Version", value: SettingsView.versionText)
+                LabeledContent("Repository", value: AppInfo.repositoryURL)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: SettingsView.width)
+        .tint(SettingsView.accent)
+    }
+
+    static var versionText: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "unknown"
+    }
+
+    @ViewBuilder
+    private var excludedApps: some View {
+        let excluded = store.settings.excludedBundleIDs.sorted()
+        if excluded.isEmpty {
+            Text("No apps excluded")
+                .foregroundStyle(.secondary)
+        } else {
+            ForEach(excluded, id: \.self) { bundleID in
+                HStack {
+                    Text(RunningApps.name(for: bundleID))
+                    Spacer()
+                    Button("Remove") {
+                        store.update { $0.excludedBundleIDs.remove(bundleID) }
+                    }
+                }
+            }
+        }
+        let choices = runningApps(store.settings.excludedBundleIDs)
+        Menu("Add app...") {
+            ForEach(choices) { choice in
+                Button {
+                    store.update { $0.excludedBundleIDs.insert(choice.bundleID) }
+                } label: {
+                    Label {
+                        Text(choice.name)
+                    } icon: {
+                        Image(nsImage: choice.icon)
+                    }
+                }
+            }
+        }
+        .disabled(choices.isEmpty)
+    }
+
+    /// The login item follows SMAppService. The store changes only when the system accepted the change.
+    private var launchAtLoginBinding: Binding<Bool> {
+        Binding(
+            get: { store.settings.launchAtLogin },
+            set: { enabled in
+                do {
+                    try LoginItem.setEnabled(enabled)
+                    loginError = nil
+                    store.update { $0.launchAtLogin = enabled }
+                } catch {
+                    loginError = "Launch at login could not be changed: \(error.localizedDescription)"
+                }
+            }
+        )
+    }
+
+    private var menuBarIconBinding: Binding<Bool> {
+        Binding(
+            get: { store.settings.showMenuBarIcon },
+            set: { visible in
+                store.update { $0.showMenuBarIcon = visible }
+                showsHiddenIconNote = !visible
+            }
+        )
+    }
+}

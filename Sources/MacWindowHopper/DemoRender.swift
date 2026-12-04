@@ -8,6 +8,7 @@
 // - The PNG is rendered with cacheDisplay into a bitmap that has twice the point size in pixels. If the system
 //   gives a bitmap of another size, an explicit 2x bitmap is used instead.
 // - Without a flag the dark palette is used.
+// - The Settings form has its own render (DemoSettingsRender.swift). It reuses scaledBitmap from here.
 
 import AppKit
 import MacWindowHopperCore
@@ -53,7 +54,7 @@ enum DemoRender {
     }
 
     /// A bitmap of the view at 2x, drawn with cacheDisplay. Uses the view's own caching bitmap when it is 2x.
-    private static func scaledBitmap(for view: NSView, size: NSSize) -> NSBitmapImageRep? {
+    static func scaledBitmap(for view: NSView, size: NSSize) -> NSBitmapImageRep? {
         let pixelsWide = Int((size.width * 2).rounded())
         let pixelsHigh = Int((size.height * 2).rounded())
         let bitmap: NSBitmapImageRep
