@@ -33,7 +33,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
 
         eventTap.onChange = { [weak self] in self?.refreshStatus() }
-        controller.onHoldSessionChanged = { [weak self] enabled in self?.hotKey.setHoldKeysEnabled(enabled) }
+        controller.onHoldSessionChanged = { [weak self] enabled, letters in
+            self?.hotKey.setHoldKeysEnabled(enabled, letters: letters)
+        }
         eventTap.start()
         hotKey.register()
 

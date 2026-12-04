@@ -7,6 +7,8 @@
 // - A quick press (Option released within 100 ms of the first Tab) switches to index 1 without showing UI.
 // - next/previous wrap around the ends.
 // - With 0 or 1 windows there is nothing to move to; selection stays at index 0 and never goes negative.
+// - Hop Hints letters are not in SwitcherKey.command. They become .hop(letter) through HintAssigner, and only
+//   when the key is a letter key with the right modifiers (the callers check that).
 
 import Foundation
 
@@ -15,6 +17,8 @@ public enum SwitcherCommand: Equatable, Sendable {
     case previous
     case commit
     case cancel
+    /// A Hop Hints letter: jump to that row and commit it at once (see HintAssigner).
+    case hop(Character)
 }
 
 public struct SwitcherSelection: Equatable, Sendable {
