@@ -11,6 +11,7 @@ Status: first runnable version (MVP), with a Settings window. Spaces are not don
 - Lists only windows that are **on screen right now**: the same set Mission Control shows for this screen. Windows
   on other Spaces are not listed.
 - Lists only windows on the **current screen** (the display under the mouse pointer when the switcher opens).
+  Settings can list **all screens** instead; the panel still opens on the pointer's screen.
 - Skips **minimized** windows and windows of **hidden** apps (Cmd+H).
 - Skips ghost and helper windows: windows with alpha 0.01 or lower, and windows smaller than 40 points on either
   side. Apps with no such window on screen do not appear.
@@ -44,8 +45,8 @@ Clicking a row switches to it.
 | / | Start search. In a hold session this makes the session sticky: releasing Option no longer switches, and the panel takes the keyboard. |
 | Letters, digits, space (while searching) | Type into the query. |
 
-The footer shows the close and quit keys when a row is selected. A window that has no close button shows
-"This window cannot be closed" for 1.5 s.
+The footer lists the keys: `⇥ next   letter hops   / search   ⌫ close   ⇧⌫ quit   ⎋ cancel`. A window that has no
+close button shows "This window cannot be closed" for 1.5 s.
 
 ### Search
 
@@ -92,10 +93,12 @@ The switcher panel is called **Hop Hints**. It is a plain list, not a grid of ti
   `#F6F1E7`, text `#1B1A17`, secondary `#6F6A5E`, border `#DDD5C5`. Accent (amber): `#F2A33A` dark, `#C77A12` light.
 - **Layout:** a header line (`HOP` in amber, the screen name or "This screen", and the window count), then one row
   per window (44 pt, 2 pt apart), then a footer of key hints. At most 9 rows show; more rows scroll with the
-  selection. The width is 460 pt, shrinking to fit the longest title down to 340 pt.
+  selection. The width follows the longest title: 420 pt at least, 460 pt at most.
 - **Row:** hint keycap, app icon, title over the app name, and a **position glyph**: the screen as an outline, with
   the window's rect filled in it. A full-screen window fills the glyph; a left-half window fills the left half.
-  Windows partly off screen show only their visible part.
+  Windows partly off screen show only their visible part. With Settings > Screens > All screens and more than one
+  screen, the header reads "All screens · N windows", each row shows its screen number (1, 2, ...) in a small chip
+  left of the glyph, and the glyph is drawn on that window's own screen.
 - **Selection:** a 3 pt amber bar on the left edge and a faint amber fill. The keycap is filled amber.
   Selection changes do not animate.
 - **Motion:** the panel fades in over 90 ms and does not scale. With Reduce Motion on, it appears at once.
@@ -117,6 +120,7 @@ applies to the next switcher session. Settings are stored in UserDefaults under 
 | Include minimized windows | off | Lists minimized windows too. |
 | Include windows of hidden apps | off | Lists windows of hidden apps (Cmd+H) too. |
 | Include full-screen windows | on | Lists full-screen windows. Turn off to drop them. |
+| Screens | This screen | This screen lists the windows of the screen under the pointer. All screens lists the windows of every screen, each under the screen that holds its center. The panel still opens on the pointer's screen. Windows on other Spaces cannot be listed; macOS only shows the windows of each display's current Space. |
 | Excluded apps | none | Apps whose windows are never listed. Add running apps with "Add app..."; remove them with Remove. |
 | Order | Recently used | Recently used keeps the most recent window first. By app groups each app's windows together, apps ordered by their most recent window. |
 | Quick-press delay | 100 ms | How long Hold+Tab waits before the panel shows (0 to 500 ms, steps of 10). |
@@ -179,10 +183,15 @@ exits. It shows no UI and changes nothing. Run it from the build output:
 ```sh
 .build/release/MacWindowHopper --list          # the windows the switcher would list
 .build/release/MacWindowHopper --list --all    # every window Accessibility returned, with the reason for each rejected one
+.build/release/MacWindowHopper --list --screens all   # list every screen (--screens current is the default)
 ```
 
-`MacWindowHopper --render-demo <output.png> [--dark|--light]` draws the Hop Hints panel with eight fake windows
-into a 2x PNG, so the design can be reviewed without a real desktop. It reads no windows and takes no screenshot.
+Each line names its window's screen (`screen 1`, `screen 2`, ...; `screen none` when the window is on no screen).
+
+`MacWindowHopper --render-demo <output.png> [--dark|--light] [--screens all|current] [--short-titles]` draws the Hop
+Hints panel with fake windows into a 2x PNG, so the design can be reviewed without a real desktop. It reads no windows
+and takes no screenshot. `--screens all` draws rows from two fake screens with their screen chips. `--short-titles`
+draws three short titles, so the panel is at its 420 pt minimum width (use it to check the footer fits).
 Add `--search <query>` to draw the search state with the fake windows filtered by that query, for example
 `--render-demo out.png --search "des"`.
 
@@ -211,7 +220,8 @@ version, and the Carbon hotkey assumption under Triggers is wrong.
 - **Spaces:** only windows on the current Space are listed (on screen now). Windows on other Spaces are not
   listed, and switching to them is not supported.
 - **Full-screen windows:** not covered yet; they may be missing or not raised reliably.
-- **Several displays:** the screen is the one under the pointer. Windows on other displays are not listed.
+- **Several displays:** by default only the screen under the pointer is listed. Settings > Screens > All screens
+  lists every display; a window is listed under the display that holds its center.
 - **Secure Event Input:** while another app holds it, the event tap gets no key presses. Option+Tab then runs
   on the Carbon hotkey fallback described under Triggers, which is designed but not yet verified on a real
   Mac. If that fallback fails, the menu item and Option+Shift+V still open the switcher, and the Diagnostics

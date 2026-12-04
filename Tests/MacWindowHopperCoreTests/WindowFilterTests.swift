@@ -45,11 +45,23 @@ struct WindowFilterTests {
     }
 
     static func listed(_ windows: [WindowCandidate], options: WindowFilterOptions = .defaults) -> [UInt32] {
-        WindowFilter.listed(windows, onScreen: primary, ownProcessID: ownPID, options: options).map(\.id)
+        WindowFilter.listed(
+            windows,
+            screens: [primary],
+            pointerScreenIndex: 0,
+            ownProcessID: ownPID,
+            options: options
+        ).map(\.candidate.id)
     }
 
     static func reason(_ window: WindowCandidate, options: WindowFilterOptions = .defaults) -> RejectionReason? {
-        WindowFilter.rejection(for: window, onScreen: primary, ownProcessID: ownPID, options: options)
+        WindowFilter.rejection(
+            for: window,
+            screens: [primary],
+            pointerScreenIndex: 0,
+            ownProcessID: ownPID,
+            options: options
+        )
     }
 
     @Test func plainWindowOnCurrentScreenIsListed() {

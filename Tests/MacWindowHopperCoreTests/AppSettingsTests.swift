@@ -24,6 +24,7 @@ struct AppSettingsTests {
         #expect(settings.includeMinimized == false)
         #expect(settings.includeHidden == false)
         #expect(settings.includeFullscreen == true)
+        #expect(settings.screenScope == .currentScreen)
         #expect(settings.excludedBundleIDs.isEmpty)
         #expect(settings.order == .recentlyUsed)
         #expect(settings.showDelayMilliseconds == 100)
@@ -52,6 +53,7 @@ struct AppSettingsTests {
             includeMinimized: true,
             includeHidden: true,
             includeFullscreen: false,
+            screenScope: .allScreens,
             excludedBundleIDs: ["com.example.a", "com.example.b"],
             order: .byApp,
             showDelayMilliseconds: 250,
@@ -195,5 +197,28 @@ struct AppSettingsTests {
         #expect(AppSettings(order: .byApp).filterOptions == base)
         #expect(AppSettings(showDelayMilliseconds: 0).filterOptions == base)
         #expect(AppSettings(holdModifier: .control, density: .compact).filterOptions == base)
+    }
+
+    // MARK: Screen scope
+
+    @Test func screenScopeDecodesFromItsRawValue() throws {
+        #expect(try Self.decode(#"{"screenScope": "allScreens"}"#).screenScope == .allScreens)
+        #expect(try Self.decode(#"{"screenScope": "currentScreen"}"#).screenScope == .currentScreen)
+    }
+
+    @Test func unknownOrWrongScreenScopeFallsBackToThisScreen() throws {
+        #expect(try Self.decode(#"{"screenScope": "everywhere"}"#).screenScope == .currentScreen)
+        #expect(try Self.decode(#"{"screenScope": 2}"#).screenScope == .currentScreen)
+        // One bad value leaves the other window settings alone.
+        let settings = try Self.decode(#"{"screenScope": "everywhere", "includeHidden": true}"#)
+        #expect(settings.screenScope == .currentScreen)
+        #expect(settings.includeHidden)
+    }
+
+    @Test func screenScopeIsCarriedIntoTheFilterOptions() {
+        #expect(AppSettings(screenScope: .allScreens).filterOptions.screenScope == .allScreens)
+        #expect(AppSettings(screenScope: .currentScreen).filterOptions.screenScope == .currentScreen)
+        // Only the screen scope changes; every other filter field keeps the default.
+        #expect(AppSettings(screenScope: .allScreens).filterOptions == WindowFilterOptions(screenScope: .allScreens))
     }
 }

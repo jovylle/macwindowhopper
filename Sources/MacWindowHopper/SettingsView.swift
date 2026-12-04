@@ -120,6 +120,13 @@ struct SettingsView: View {
                 Toggle("Include minimized windows", isOn: store.binding(\.includeMinimized))
                 Toggle("Include windows of hidden apps", isOn: store.binding(\.includeHidden))
                 Toggle("Include full-screen windows", isOn: store.binding(\.includeFullscreen))
+                Picker("Screens", selection: store.binding(\.screenScope)) {
+                    Text("This screen").tag(ScreenScope.currentScreen)
+                    Text("All screens").tag(ScreenScope.allScreens)
+                }
+                Text("Windows on other Spaces cannot be listed; macOS only shows the windows of each display's current Space.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Picker("Order", selection: store.binding(\.order)) {
                     Text("Recently used").tag(AppSettings.WindowOrder.recentlyUsed)
                     Text("By app").tag(AppSettings.WindowOrder.byApp)
