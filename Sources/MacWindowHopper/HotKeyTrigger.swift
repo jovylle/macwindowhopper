@@ -21,6 +21,8 @@
 //   session keys back only while a session is running (the last setHoldKeysEnabled call was true).
 // - Carbon hotkeys are expected to keep working under Secure Event Input. That is not verified on the
 //   real machine yet; see README "Known limits".
+// - During a Diagnostics shortcut check (TriggerStats.isChecking) each Option+Tab press (plain or with Shift) is
+//   counted as "seen by hotkey fallback". The press still runs the same path, which the switcher ignores during a check.
 
 import AppKit
 import Carbon
@@ -105,15 +107,18 @@ final class HotKeyTrigger {
     private var holdLetters: [Character] = []
     /// The modifier for the hold keys (Settings). Option+Shift+V never uses it.
     private var holdModifier: AppSettings.HoldModifier = .option
+    private let stats: TriggerStats
 
     init(
         onSticky: @escaping () -> Void,
         onHoldTab: @escaping (Bool) -> Void,
-        onHoldCommand: @escaping (SwitcherCommand) -> Void
+        onHoldCommand: @escaping (SwitcherCommand) -> Void,
+        stats: TriggerStats
     ) {
         self.onSticky = onSticky
         self.onHoldTab = onHoldTab
         self.onHoldCommand = onHoldCommand
+        self.stats = stats
     }
 
     /// Changes the hold modifier and registers the keys again. Does nothing when the value is unchanged.
@@ -131,6 +136,11 @@ final class HotKeyTrigger {
     /// The status of the Option+Tab registration, or nil when it was never attempted.
     var optionTabStatus: OSStatus? {
         registrations[HotKeyTrigger.holdTabID]?.status
+    }
+
+    /// The status of the Option+Shift+V registration, or nil when it was never attempted.
+    var stickyStatus: OSStatus? {
+        registrations[HotKeyTrigger.stickyID]?.status
     }
 
     /// Unregisters every key, then registers the always-on keys again (launch and re-arm).
@@ -266,6 +276,7 @@ final class HotKeyTrigger {
         case .openSticky:
             onSticky()
         case .holdTab(let shift):
+            stats.recordHotkeyTab()
             onHoldTab(shift)
         case .holdCommand(let command):
             onHoldCommand(command)

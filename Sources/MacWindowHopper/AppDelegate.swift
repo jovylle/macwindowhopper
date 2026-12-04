@@ -10,8 +10,10 @@
 //   events to it.
 // - The hold session's own Option+key hotkeys are added and removed by the controller's session callback, so
 //   they are wired here once and never registered directly.
-// - The URL scheme is macwindowhopper://switch (host "switch") and macwindowhopper://settings (host "settings").
-//   Other URLs are ignored.
+// - The URL scheme is macwindowhopper://switch (host "switch"), macwindowhopper://settings (host "settings") and
+//   macwindowhopper://diagnostics (host "diagnostics"). Other URLs are ignored.
+// - One TriggerStats object is shared by the controller, the event tap, the hotkey trigger and the Diagnostics window.
+//   The window's "Test Option+Tab" box sets its isChecking flag; while it is set, Option+Tab only counts.
 // - Settings changes reach the triggers through one Combine sink on the store. It sets the hold key on the event
 //   tap, re-registers the hotkeys when the hold key changes, and shows or hides the menu bar item. The sink runs
 //   once at launch with the stored values.
@@ -24,19 +26,28 @@ import MacWindowHopperCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = SettingsStore(defaults: .standard)
-    private lazy var controller = SwitcherController(settings: settings)
+    private let triggerStats = TriggerStats()
+    private lazy var controller = SwitcherController(settings: settings, checks: triggerStats)
     private lazy var settingsWindow = SettingsWindowController(store: settings)
+    private lazy var diagnosticsWindow = DiagnosticsWindowController(
+        stats: triggerStats,
+        snapshot: { [weak self] in self?.diagnosticsSnapshot() ?? DiagnosticsSnapshot() },
+        rearm: { [weak self] in self?.rearmTriggers() },
+        openAccessibility: { [weak self] in self?.openAccessibilitySettings() }
+    )
     private var settingsSink: AnyCancellable?
-    private lazy var eventTap = EventTapTrigger(input: controller)
+    private lazy var eventTap = EventTapTrigger(input: controller, stats: triggerStats)
     private lazy var hotKey = HotKeyTrigger(
         onSticky: { [weak self] in self?.controller.openSticky() },
         onHoldTab: { [weak self] shift in self?.controller.holdTab(shift: shift) },
-        onHoldCommand: { [weak self] command in self?.controller.holdCommand(command) }
+        onHoldCommand: { [weak self] command in self?.controller.holdCommand(command) },
+        stats: triggerStats
     )
     private lazy var statusMenu = StatusMenu(actions: StatusMenu.Actions(
         showWindows: { [weak self] in self?.controller.openSticky() },
         rearm: { [weak self] in self?.rearmTriggers() },
         openAccessibilitySettings: { [weak self] in self?.openAccessibilitySettings() },
+        openDiagnostics: { [weak self] in self?.openDiagnostics() },
         openSettings: { [weak self] in self?.openSettings() }
     ))
 
@@ -73,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch url.host {
             case "switch": controller.openSticky()
             case "settings": openSettings()
+            case "diagnostics": openDiagnostics()
             default: break
             }
         }
@@ -86,6 +98,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func openSettings() {
         settingsWindow.show()
+    }
+
+    func openDiagnostics() {
+        diagnosticsWindow.show()
+    }
+
+    /// The live snapshot the Diagnostics window reads once a second. Reads only; nothing is changed.
+    private func diagnosticsSnapshot() -> DiagnosticsSnapshot {
+        DiagnosticsCollector.snapshot(
+            eventTapActive: eventTap.isActive,
+            optionTabStatus: hotKey.optionTabStatus,
+            stickyStatus: hotKey.stickyStatus,
+            checks: triggerStats,
+            filterOptions: settings.current.filterOptions
+        )
     }
 
     /// Applies the settings that the triggers and the menu bar item hold. Called on every change.
@@ -114,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    private func openAccessibilitySettings() {
+    func openAccessibilitySettings() {
         // Opens the pane only. Nothing is changed in System Settings.
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)

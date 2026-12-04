@@ -13,6 +13,8 @@
 // - "Secure input" reads Secure Event Input and its holder (SecureInput.swift). "Hotkey fallback" shows whether
 //   the Carbon Option+Tab key that replaces the event tap under Secure Event Input registered. A taken key
 //   (another app owns Option+Tab) is named as such and does not stop the menu.
+// - "Diagnostics..." opens the Diagnostics window (DiagnosticsWindow.swift). It is the place for the live shortcut check;
+//   the status lines above stay as they are.
 
 import AppKit
 import Carbon
@@ -22,6 +24,7 @@ final class StatusMenu: NSObject {
         let showWindows: () -> Void
         let rearm: () -> Void
         let openAccessibilitySettings: () -> Void
+        let openDiagnostics: () -> Void
         let openSettings: () -> Void
     }
 
@@ -98,6 +101,7 @@ final class StatusMenu: NSObject {
         menu.addItem(item("Re-arm triggers", #selector(rearm)))
         menu.addItem(item("Open Accessibility settings", #selector(openAccessibilitySettings)))
         menu.addItem(.separator())
+        menu.addItem(item("Diagnostics...", #selector(openDiagnostics)))
         menu.addItem(item("Settings...", #selector(openSettings), key: ","))
         menu.addItem(item("Quit \(AppInfo.displayName)", #selector(quit), key: "q"))
     }
@@ -118,6 +122,10 @@ final class StatusMenu: NSObject {
 
     @objc private func openAccessibilitySettings() {
         actions.openAccessibilitySettings()
+    }
+
+    @objc private func openDiagnostics() {
+        actions.openDiagnostics()
     }
 
     @objc private func openSettings() {

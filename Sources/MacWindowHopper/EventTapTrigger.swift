@@ -25,6 +25,8 @@
 // - Under Secure Event Input this tap gets no keyDown events, and Option+Tab then comes from the Carbon hotkey
 //   in HotKeyTrigger. Option release is also polled by SwitcherController. Either path may report the same
 //   press or release; the controller drops the duplicate.
+// - During a Diagnostics shortcut check (TriggerStats.isChecking) each Option+Tab keyDown is counted as "seen by key
+//   listener", autorepeats included. It is still swallowed, and SwitcherController does not open the switcher.
 
 import AppKit
 import MacWindowHopperCore
@@ -50,12 +52,14 @@ final class EventTapTrigger {
     var holdModifier: AppSettings.HoldModifier = .option
 
     private weak var input: HoldInput?
+    private let stats: TriggerStats
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var healthTimer: Timer?
 
-    init(input: HoldInput) {
+    init(input: HoldInput, stats: TriggerStats) {
         self.input = input
+        self.stats = stats
     }
 
     var isActive: Bool {
@@ -148,6 +152,7 @@ final class EventTapTrigger {
             && !flags.contains(holdModifier.otherEventFlag)
 
         if keyCode == SwitcherKey.tab && holdOnly {
+            stats.recordKeyListenerTab()
             let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
             if !isRepeat {
                 input?.holdTab(shift: flags.contains(.maskShift))
