@@ -7,7 +7,7 @@
 // - LSUIElement in Info.plist does the same for the .app; setting the policy here also covers `swift run`.
 // - The --list check must stay above NSApplication.shared: starting the app would create the UI and triggers.
 // - `--list [--all] [--screens all|current]` prints the listing (ListCommand.swift). `--screens` defaults to current.
-// - `--render-demo <png> [--dark|--light] [--search <query>] [--screens all|current] [--short-titles] [--preset <name>]`
+// - `--render-demo <png> [--dark|--light] [--screens all|current] [--short-titles] [--preset <name>] [--hide <parts>]`
 //   (DemoRender.swift) is checked here too, for the same reason. It draws fake windows to a PNG, reads no windows and
 //   never starts the app.
 // - `--render-demo-settings <png> [--dark|--light] [--section look]` (DemoSettingsRender.swift) renders the Settings

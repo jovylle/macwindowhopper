@@ -38,6 +38,11 @@ enum SettingsKey {
     static let density = "mwh.density"
     static let showPositionGlyph = "mwh.showPositionGlyph"
     static let showAppName = "mwh.showAppName"
+    static let showHeader = "mwh.showHeader"
+    static let showHintLetters = "mwh.showHintLetters"
+    static let showAppIcon = "mwh.showAppIcon"
+    static let showScreenChip = "mwh.showScreenChip"
+    static let showKeyHints = "mwh.showKeyHints"
     /// The email the "Report a problem" form remembers (ReportModel.swift). It is not a setting.
     static let reportEmail = "mwh.reportEmail"
 }
@@ -88,7 +93,12 @@ final class SettingsStore: ObservableObject {
             theme: rawValue(SettingsKey.theme, defaults) ?? fallback.theme,
             density: rawValue(SettingsKey.density, defaults) ?? fallback.density,
             showPositionGlyph: bool(SettingsKey.showPositionGlyph, defaults) ?? fallback.showPositionGlyph,
-            showAppName: bool(SettingsKey.showAppName, defaults) ?? fallback.showAppName
+            showAppName: bool(SettingsKey.showAppName, defaults) ?? fallback.showAppName,
+            showHeader: bool(SettingsKey.showHeader, defaults) ?? fallback.showHeader,
+            showHintLetters: bool(SettingsKey.showHintLetters, defaults) ?? fallback.showHintLetters,
+            showAppIcon: bool(SettingsKey.showAppIcon, defaults) ?? fallback.showAppIcon,
+            showScreenChip: bool(SettingsKey.showScreenChip, defaults) ?? fallback.showScreenChip,
+            showKeyHints: bool(SettingsKey.showKeyHints, defaults) ?? fallback.showKeyHints
         )
     }
 
@@ -108,6 +118,11 @@ final class SettingsStore: ObservableObject {
         defaults.set(settings.density.rawValue, forKey: SettingsKey.density)
         defaults.set(settings.showPositionGlyph, forKey: SettingsKey.showPositionGlyph)
         defaults.set(settings.showAppName, forKey: SettingsKey.showAppName)
+        defaults.set(settings.showHeader, forKey: SettingsKey.showHeader)
+        defaults.set(settings.showHintLetters, forKey: SettingsKey.showHintLetters)
+        defaults.set(settings.showAppIcon, forKey: SettingsKey.showAppIcon)
+        defaults.set(settings.showScreenChip, forKey: SettingsKey.showScreenChip)
+        defaults.set(settings.showKeyHints, forKey: SettingsKey.showKeyHints)
     }
 
     private static func bool(_ key: String, _ defaults: UserDefaults) -> Bool? {

@@ -14,6 +14,9 @@
 // - lookPreset defaults to hop when it is missing, so an existing user keeps their theme, density and toggles and
 //   reads as Hop. isCustomized is computed from them; nothing is migrated or rewritten.
 // - applying(_:) sets the four appearance fields from the preset. The individual fields stay editable afterwards.
+// - The Show toggles (showHeader, showHintLetters, showAppIcon, showScreenChip, showKeyHints) are not part of a
+//   look. applying(_:) never changes them and isCustomized ignores them. Each one defaults to true and reads as true
+//   when missing. PanelLayout (same folder) turns them into the panel's rows and height.
 
 public struct AppSettings: Equatable, Codable, Sendable {
     public enum WindowOrder: String, Codable, CaseIterable, Sendable {
@@ -85,6 +88,17 @@ public struct AppSettings: Equatable, Codable, Sendable {
     public var showPositionGlyph: Bool
     public var showAppName: Bool
 
+    // Show: each piece of the panel can be switched off. Presets do not change these.
+    /// The "HOP" header line with the screen name and the window count. Off removes the row.
+    public var showHeader: Bool
+    /// The hint keycaps. Off also disables jump-by-letter: Hop Hints letters and Option+letter do nothing.
+    public var showHintLetters: Bool
+    public var showAppIcon: Bool
+    /// The screen-number chip. Only drawn when All screens lists more than one screen.
+    public var showScreenChip: Bool
+    /// The key hints line at the bottom. Off removes the footer, except when it carries a notice.
+    public var showKeyHints: Bool
+
     public init(
         launchAtLogin: Bool = false,
         showMenuBarIcon: Bool = true,
@@ -100,7 +114,12 @@ public struct AppSettings: Equatable, Codable, Sendable {
         theme: Theme = .system,
         density: Density = .regular,
         showPositionGlyph: Bool = true,
-        showAppName: Bool = true
+        showAppName: Bool = true,
+        showHeader: Bool = true,
+        showHintLetters: Bool = true,
+        showAppIcon: Bool = true,
+        showScreenChip: Bool = true,
+        showKeyHints: Bool = true
     ) {
         self.launchAtLogin = launchAtLogin
         self.showMenuBarIcon = showMenuBarIcon
@@ -117,6 +136,11 @@ public struct AppSettings: Equatable, Codable, Sendable {
         self.density = density
         self.showPositionGlyph = showPositionGlyph
         self.showAppName = showAppName
+        self.showHeader = showHeader
+        self.showHintLetters = showHintLetters
+        self.showAppIcon = showAppIcon
+        self.showScreenChip = showScreenChip
+        self.showKeyHints = showKeyHints
     }
 
     /// True when the appearance values differ from the selected look's definition: the user changed one of them
@@ -165,6 +189,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
         case includeMinimized, includeHidden, includeFullscreen, screenScope, excludedBundleIDs, order
         case showDelayMilliseconds, holdModifier
         case lookPreset, theme, density, showPositionGlyph, showAppName
+        case showHeader, showHintLetters, showAppIcon, showScreenChip, showKeyHints
     }
 
     /// Reads each field on its own. A field that is missing, of the wrong type, or has an unknown raw value
@@ -190,7 +215,12 @@ public struct AppSettings: Equatable, Codable, Sendable {
             density: Self.enumValue(Density.self, .density, in: container) ?? fallback.density,
             showPositionGlyph: Self.value(Bool.self, .showPositionGlyph, in: container)
                 ?? fallback.showPositionGlyph,
-            showAppName: Self.value(Bool.self, .showAppName, in: container) ?? fallback.showAppName
+            showAppName: Self.value(Bool.self, .showAppName, in: container) ?? fallback.showAppName,
+            showHeader: Self.value(Bool.self, .showHeader, in: container) ?? fallback.showHeader,
+            showHintLetters: Self.value(Bool.self, .showHintLetters, in: container) ?? fallback.showHintLetters,
+            showAppIcon: Self.value(Bool.self, .showAppIcon, in: container) ?? fallback.showAppIcon,
+            showScreenChip: Self.value(Bool.self, .showScreenChip, in: container) ?? fallback.showScreenChip,
+            showKeyHints: Self.value(Bool.self, .showKeyHints, in: container) ?? fallback.showKeyHints
         )
     }
 

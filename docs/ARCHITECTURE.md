@@ -4,7 +4,7 @@ MacWindowHopper is two Swift targets in one package, with no dependencies.
 
 | Target | Path | What it holds |
 | --- | --- | --- |
-| `MacWindowHopperCore` | `Sources/MacWindowHopperCore/` | Pure logic: filter rules, MRU order, selection, hint letters, search, coordinates, diagnostics text, report building. No AppKit, ApplicationServices, SwiftUI, Carbon or IOKit. |
+| `MacWindowHopperCore` | `Sources/MacWindowHopperCore/` | Pure logic: filter rules, MRU order, selection, hint letters, panel layout (which parts show, panel height), coordinates, diagnostics text, report building. No AppKit, ApplicationServices, SwiftUI, Carbon or IOKit. |
 | `MacWindowHopper` | `Sources/MacWindowHopper/` | The app: the event tap, Carbon hotkeys, Accessibility, the panel, Settings, Diagnostics, Report, the menu bar item and the console commands. |
 | tests | `Tests/MacWindowHopperCoreTests/` | Swift Testing tests for Core. The app target has no unit tests; its behavior is checked by hand (see the manual test in the README). |
 
@@ -24,15 +24,14 @@ trigger  ->  controller  ->  provider  ->  filter  ->  panel  ->  raiser
    Option+Shift+V and the Option+Tab fallback), the menu item (`StatusMenu`), or the URL scheme (`AppDelegate`).
 2. **Controller.** `SwitcherController` starts one session. It copies the settings once, so a change applies to the
    next session. A hold session (Option held) shows the panel only after the quick-press delay. A sticky session
-   (menu, Option+Shift+V, URL, or `/` during a hold) takes the keyboard.
+   (menu, Option+Shift+V, URL) takes the keyboard.
 3. **Provider.** `WindowProvider` reads the windows through the Accessibility API, and reads CGWindowList once per
    snapshot for each window's layer, alpha and on-screen state. It matches the two by window number. The window
    number comes from the private `_AXUIElementGetWindow` symbol.
 4. **Filter.** `WindowFilter` (Core) decides which windows are listed, and gives the first reason for each one that is
    dropped. The same function produces the list and the `--list --all` reasons, so they cannot disagree.
-5. **Order and selection.** `MRUOrdering`, `AppGrouping`, `WindowSearch`, `HintAssigner`, `SwitcherSelection` and
-   `ListViewport` (all Core) order the list, rank search results, assign hint letters, move the selection and keep it
-   in view.
+5. **Order and selection.** `MRUOrdering`, `AppGrouping`, `HintAssigner`, `SwitcherSelection` and `ListViewport` (all
+   Core) order the list, assign hint letters, move the selection and keep it in view.
 6. **Panel.** `SwitcherPanel` is a borderless, non-activating floating panel on one screen. `HopHintsView` draws the
    Hop Hints rows. `WindowGlyph` (Core) gives the geometry of the position glyph.
 7. **Raiser.** `WindowRaiser` sets `AXFrontmost` on the app, un-minimizes the window if needed, raises it with
@@ -45,7 +44,7 @@ trigger  ->  controller  ->  provider  ->  filter  ->  panel  ->  raiser
   check rebuilds the tap when macOS turned it off.
 - **Secure Event Input fallback.** While another app holds Secure Event Input, the event tap gets no keys. Then
   Carbon hotkeys carry the same commands: Option+Tab and Option+Shift+Tab start a hold session, and the session keys
-  (Option+Esc, Return, Left, Right, `` ` ``, `/`, Backspace, Shift+Backspace) are registered only while a hold session
+  (Option+Esc, Return, Left, Right, `` ` ``, Backspace, Shift+Backspace) are registered only while a hold session
   runs. A 60 Hz poll of Option ends the session when Option is released. `PressDeduper` (Core) drops a second Tab
   press within 60 ms when both paths report the same press. `SecureInput` only reads the state and its holder.
 - **Diagnostics** reads both paths: the event tap's state, the hotkey registration status, and `TriggerStats`

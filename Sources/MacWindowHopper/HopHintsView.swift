@@ -2,6 +2,7 @@
 // The Hop Hints drawing: one solid panel with a header line, a vertical list of window rows, and a footer of
 // key hints. Each row has a hint keycap, the app icon, the title and app name, and a position glyph showing
 // where the window sits on its screen. Everything is drawn with NSView.draw, so a selection change is instant.
+// The Show settings (PanelLayout, Core) decide which of those parts are drawn; the title is always drawn.
 //
 // Gotchas:
 // - The views are flipped (y grows downward), so layout reads top to bottom. The position glyph is its own
@@ -18,17 +19,18 @@
 // - At most 9 rows show. The visible page follows the selection (ListViewport), and it moves only when the
 //   selection leaves it.
 // - The panel width follows the longest title, from 420 to 460 points (plus room for the screen chip when shown).
-//   Height follows the visible row count.
-// - All screens (more than one screen, and the setting): each row shows a screen-number chip left of its glyph, the
-//   header reads "All screens · N windows", and each glyph is drawn against the row's own screen (HopRow.screenFrame).
-//   With one screen nothing changes, even in All screens.
-// - Row views report accessibility label "<hint>, <title>, <app name>" and their selected state.
+//   Height follows the visible row count and the parts that are drawn (PanelLayout.height).
+// - All screens (more than one screen, and the setting): each row shows a screen-number chip left of its glyph (when
+//   Screen number is on), the header reads "All screens · N windows", and each glyph is drawn against the row's own
+//   screen (HopRow.screenFrame). With one screen nothing changes, even in All screens.
+// - Row views report accessibility label "<hint>, <title>, <app name>" and their selected state. The hint is left out
+//   when Hint letters are off.
 // - Density (row height 44 or 36), the position glyph and the app name come from HopLayout, which the app builds
 //   from AppSettings. With the defaults the drawing is exactly the original layout. Hiding the glyph widens the
-//   title; hiding the app name centers the title in the row.
-// - Search (searchQuery non-nil): the header's right text becomes "/ <query>|" (a fixed caret, no blinking), the
-//   keycaps show a dim "·" instead of a letter because letters now type, and the footer lists the search keys.
-// - A notice (for example "This window cannot be closed") replaces the footer text while it is set.
+//   title; hiding the app name centers the title in the row; hiding the keycap or the icon moves the title left.
+// - The footer shows the key hints (Key hints on, with rows), or a notice (for example "This window cannot be closed"),
+//   or the Accessibility note when there are no rows. It is not drawn when it has nothing to say. Escape cancels, but
+//   the footer does not say so.
 // - The default footer must fit the minimum panel (420 pt) without truncating. Check it with
 //   --render-demo --short-titles, which draws the panel at its minimum width. "⇧⇥ back" is not in the footer
 //   (Shift+Tab still works; README lists it).
@@ -37,28 +39,27 @@ import AppKit
 import MacWindowHopperCore
 
 enum HopMetrics {
+    /// The panel's width limits. Short titles get the minimum; the widest title is capped at the maximum.
     static let minimumPanelWidth: CGFloat = 420
     static let maximumPanelWidth: CGFloat = 460
     /// Room around the panel for its shadow (blur 24, offset 8).
     static let shadowMargin: CGFloat = 32
-    static let padding: CGFloat = 10
-    static let barHeight: CGFloat = 22
-    static let gap: CGFloat = 6
-    /// Row heights for the two densities (AppSettings.Density).
-    static let regularRowHeight: CGFloat = 44
-    static let compactRowHeight: CGFloat = 36
-    static let rowSpacing: CGFloat = 2
-    static let maxVisibleRows = 9
-    static let messageHeight: CGFloat = 64
-    /// Width taken by the keycap, icon, gaps and glyph, so the title gets the rest of the panel.
-    static let chromeWidth: CGFloat = 158
+    // The layout numbers live in PanelLayout (Core), so the tests check the same values the panel draws with.
+    static let padding = PanelLayout.padding
+    static let barHeight = PanelLayout.barHeight
+    static let gap = PanelLayout.gap
+    static let regularRowHeight = PanelLayout.regularRowHeight
+    static let compactRowHeight = PanelLayout.compactRowHeight
+    static let rowSpacing = PanelLayout.rowSpacing
+    static let maxVisibleRows = PanelLayout.maxVisibleRows
+    static let messageHeight = PanelLayout.messageHeight
     static let keycapSize: CGFloat = 24
     static let iconSize: CGFloat = 28
     static let glyphSize = NSSize(width: 30, height: 19)
     /// The screen-number chip (All screens): its size, and the room it takes with its gap on the right.
     static let screenChipWidth: CGFloat = 20
     static let screenChipHeight: CGFloat = 16
-    static let screenChipReserve: CGFloat = 26
+    static let screenChipReserve = PanelLayout.screenChipReserve
     static let selectionBarWidth: CGFloat = 3
     static let accentFillAlpha: CGFloat = 0.85
     static let selectionFillAlpha: CGFloat = 0.14
@@ -111,40 +112,31 @@ struct HopPalette {
     }
 }
 
-/// How each row is laid out: density, whether the position glyph and the app name show, and the look's drawing
-/// style. The defaults (hop) are the original layout.
+/// How the panel is drawn: which parts show and how big the rows are (PanelLayout, from the settings), and the look's
+/// drawing style. The defaults (hop, every part on) are the original layout.
 struct HopLayout: Equatable {
-    var density: AppSettings.Density = .regular
-    var showsGlyph = true
-    var showsAppName = true
+    /// The parts drawn, the density and the panel height inputs.
+    var parts: PanelLayout
     /// The look: its palette, hint style, row style and corner radius.
-    var look: LookPreset = LookPreset.defaultPreset
+    var look: LookPreset
 
-    init(
-        density: AppSettings.Density = .regular,
-        showsGlyph: Bool = true,
-        showsAppName: Bool = true,
-        look: LookPreset = LookPreset.defaultPreset
-    ) {
-        self.density = density
-        self.showsGlyph = showsGlyph
-        self.showsAppName = showsAppName
+    init(parts: PanelLayout = PanelLayout(), look: LookPreset = LookPreset.defaultPreset) {
+        self.parts = parts
         self.look = look
     }
 
-    /// The layout a look draws with: its density, glyph and app name. The settings can still override them.
+    /// The layout the settings ask for: the parts, the density and the look.
+    init(settings: AppSettings) {
+        self.init(parts: PanelLayout(settings: settings), look: settings.lookPreset)
+    }
+
+    /// The layout a look draws with: its density, glyph and app name, and every other part on.
     init(look: LookPreset) {
-        let definition = look.definition
-        self.init(
-            density: definition.density,
-            showsGlyph: definition.showPositionGlyph,
-            showsAppName: definition.showAppName,
-            look: look
-        )
+        self.init(settings: AppSettings.defaults.applying(look))
     }
 
     var rowHeight: CGFloat {
-        density == .compact ? HopMetrics.compactRowHeight : HopMetrics.regularRowHeight
+        parts.rowHeight
     }
 
     /// The panel's corner radius, from the look.
@@ -176,15 +168,37 @@ struct HopPanelContent {
     var screenName: String?
     /// With no rows: the footer points at Accessibility settings.
     var showsAccessibilityHint: Bool
-    /// Row density and optional parts. The default is the original layout.
+    /// The parts drawn, the density and the look. The default is the original layout.
     var layout = HopLayout()
-    /// Non-nil while the panel is searching: the query shown in the header. Nil shows the normal header.
-    var searchQuery: String?
     /// A one-line footer notice that replaces the footer hints while it is set.
     var notice: String?
     /// True when the rows come from more than one screen (All screens): the header says so and each row shows its
     /// screen number.
     var showsScreenNumbers = false
+
+    /// True when the screen-number chips are drawn: All screens with more than one screen, and the Screen number setting.
+    var showsChips: Bool {
+        showsScreenNumbers && layout.parts.showsScreenChip
+    }
+
+    /// True when the footer has a message that is not a key hint: a notice, or the Accessibility note with no rows.
+    /// A message keeps the footer row even when Key hints are off.
+    var hasFooterMessage: Bool {
+        notice != nil || (rows.isEmpty && showsAccessibilityHint)
+    }
+
+    /// The footer's text, or nil when the footer is not drawn. A notice comes first, then the Accessibility note (no
+    /// rows), then the key hints (rows, and Key hints on). Hint letters are named only when they are on.
+    var footerText: String? {
+        if let notice { return notice }
+        if rows.isEmpty {
+            return showsAccessibilityHint ? "Open Accessibility settings in the menu bar" : nil
+        }
+        guard layout.parts.showsKeyHints else { return nil }
+        return layout.parts.showsHintLetters
+            ? "\u{21E5} next   letter hops   \u{232B} close   \u{21E7}\u{232B} quit"
+            : "\u{21E5} next   \u{232B} close   \u{21E7}\u{232B} quit"
+    }
 
     /// Builds the content for the live switcher: one row per window, with its icon and display title. `screens` is
     /// the array the windows' screenIndex values refer to. `screen` is the one under the pointer (the header name).
@@ -197,11 +211,11 @@ struct HopPanelContent {
         showsAllScreens: Bool,
         needsAccessibility: Bool,
         layout: HopLayout = HopLayout(),
-        searchQuery: String? = nil,
         notice: String? = nil
     ) -> HopPanelContent {
         // With one screen, All screens looks like This screen: no chips and the usual header.
         let showsScreenNumbers = showsAllScreens && screens.count > 1
+        let showsChips = showsScreenNumbers && layout.parts.showsScreenChip
         let rows = windows.map { window -> HopRow in
             let raw = window.candidate.title.isEmpty ? window.appName : window.candidate.title
             let icon = NSRunningApplication(processIdentifier: window.candidate.processID)?.icon
@@ -214,7 +228,7 @@ struct HopPanelContent {
                 icon: icon,
                 windowFrame: window.candidate.frame,
                 screenFrame: windowScreen.frame,
-                screenNumber: showsScreenNumbers ? window.screenIndex + 1 : nil
+                screenNumber: showsChips ? window.screenIndex + 1 : nil
             )
         }
         return HopPanelContent(
@@ -224,7 +238,6 @@ struct HopPanelContent {
             screenName: screen.localizedName,
             showsAccessibilityHint: needsAccessibility,
             layout: layout,
-            searchQuery: searchQuery,
             notice: notice,
             showsScreenNumbers: showsScreenNumbers
         )
@@ -261,19 +274,9 @@ final class HopPanelView: NSView {
     /// The size of the panel itself, without the shadow margin.
     static func panelSize(for content: HopPanelContent) -> NSSize {
         let widest = content.rows.reduce(CGFloat(0)) { max($0, titleWidth($1.title)) }
-        let chip = content.showsScreenNumbers ? HopMetrics.screenChipReserve : 0
-        let width = min(
-            max(HopMetrics.chromeWidth + chip + widest, HopMetrics.minimumPanelWidth),
-            HopMetrics.maximumPanelWidth
-        )
-        let listHeight: CGFloat
-        if content.rows.isEmpty {
-            listHeight = HopMetrics.messageHeight
-        } else {
-            let visible = min(content.rows.count, HopMetrics.maxVisibleRows)
-            listHeight = CGFloat(visible) * content.layout.rowHeight + CGFloat(visible - 1) * HopMetrics.rowSpacing
-        }
-        let height = HopMetrics.padding * 2 + HopMetrics.barHeight * 2 + HopMetrics.gap * 2 + listHeight
+        let chrome = content.layout.parts.chromeWidth(showsChips: content.showsChips)
+        let width = min(max(chrome + widest, HopMetrics.minimumPanelWidth), HopMetrics.maximumPanelWidth)
+        let height = content.layout.parts.height(rowCount: content.rows.count, hasMessage: content.hasFooterMessage)
         return NSSize(width: ceil(width), height: height)
     }
 
@@ -323,6 +326,13 @@ final class HopPanelView: NSView {
         return NSRect(x: HopMetrics.shadowMargin, y: HopMetrics.shadowMargin, width: size.width, height: size.height)
     }
 
+    /// The top of the list area: below the header when the header is drawn.
+    private var listTop: CGFloat {
+        let panel = panelRect
+        let header = content.layout.parts.showsHeader ? HopMetrics.barHeight + HopMetrics.gap : 0
+        return panel.minY + HopMetrics.padding + header
+    }
+
     private func rebuildRows() {
         for row in rowViews {
             row.removeFromSuperview()
@@ -334,18 +344,17 @@ final class HopPanelView: NSView {
         }
         let panel = panelRect
         let innerWidth = panel.width - HopMetrics.padding * 2
-        let firstRowY = panel.minY + HopMetrics.padding + HopMetrics.barHeight + HopMetrics.gap
+        let firstRowY = listTop
         let end = min(viewportStart + HopMetrics.maxVisibleRows, content.rows.count)
 
         for index in viewportStart..<max(end, viewportStart) {
-            // While searching, letters type into the query, so the keycaps show a dot instead of a hint.
-            let searching = content.searchQuery != nil
+            // Hint letters are drawn only when they are on (Settings). Off, the row has no keycap and no hint.
+            let hint = content.layout.parts.showsHintLetters ? HintAssigner.letter(forIndex: index) : nil
             let row = HopRowView(
                 index: index,
-                hint: searching ? nil : HintAssigner.letter(forIndex: index),
+                hint: hint,
                 data: content.rows[index],
-                layout: content.layout,
-                searching: searching
+                layout: content.layout
             )
             row.palette = palette
             row.isSelected = index == content.selectedIndex
@@ -366,7 +375,9 @@ final class HopPanelView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let panel = panelRect
         drawBackground(panel)
-        drawHeader(in: panel)
+        if content.layout.parts.showsHeader {
+            drawHeader(in: panel)
+        }
         if content.rows.isEmpty {
             drawMessage(in: panel)
         }
@@ -411,9 +422,7 @@ final class HopPanelView: NSView {
         let rightText: String
         let count = content.rows.count
         let windows = count == 1 ? "1 window" : "\(count) windows"
-        if let query = content.searchQuery {
-            rightText = "/ \(query)|"
-        } else if content.showsScreenNumbers {
+        if content.showsScreenNumbers {
             rightText = "All screens · \(windows)"
         } else {
             let screenName = content.screenName ?? "This screen"
@@ -430,7 +439,7 @@ final class HopPanelView: NSView {
     private func drawMessage(in panel: NSRect) {
         let area = NSRect(
             x: panel.minX + HopMetrics.padding,
-            y: panel.minY + HopMetrics.padding + HopMetrics.barHeight + HopMetrics.gap,
+            y: listTop,
             width: panel.width - HopMetrics.padding * 2,
             height: HopMetrics.messageHeight
         )
@@ -443,24 +452,14 @@ final class HopPanelView: NSView {
     }
 
     private func drawFooter(in panel: NSRect) {
+        // Nothing to say: no footer row (PanelLayout.height leaves it out too).
+        guard let text = content.footerText else { return }
         let band = NSRect(
             x: panel.minX + HopMetrics.padding,
             y: panel.maxY - HopMetrics.padding - HopMetrics.barHeight,
             width: panel.width - HopMetrics.padding * 2,
             height: HopMetrics.barHeight
         )
-        let text: String
-        if let notice = content.notice {
-            text = notice
-        } else if content.searchQuery != nil {
-            text = "type to filter   ⏎ switch   ⎋ clear"
-        } else if !content.rows.isEmpty {
-            text = "⇥ next   letter hops   / search   ⌫ close   ⇧⌫ quit   ⎋ cancel"
-        } else if content.showsAccessibilityHint {
-            text = "Open Accessibility settings in the menu bar   ⎋ cancel"
-        } else {
-            text = "⎋ cancel"
-        }
         drawText(text, attributes: [.font: HopFonts.caption, .foregroundColor: palette.secondary], in: band, alignment: .left)
     }
 
@@ -504,11 +503,10 @@ final class HopRowView: NSView {
         }
     }
 
+    /// The hint letter in the keycap. Nil when Hint letters are off or the row has no letter.
     private let hint: Character?
-    /// True while searching: the keycap shows a dim dot instead of a hint letter.
-    private let searching: Bool
     private let data: HopRow
-    private let showsAppName: Bool
+    private let parts: PanelLayout
     private let hintStyle: LookPreset.HintStyle
     private let rowStyle: LookPreset.RowStyle
     private let glyph: WindowGlyphView?
@@ -517,17 +515,15 @@ final class HopRowView: NSView {
         index: Int,
         hint: Character?,
         data: HopRow,
-        layout: HopLayout,
-        searching: Bool = false
+        layout: HopLayout
     ) {
         self.index = index
         self.hint = hint
-        self.searching = searching
         self.data = data
-        self.showsAppName = layout.showsAppName
+        self.parts = layout.parts
         self.hintStyle = layout.look.definition.hintStyle
         self.rowStyle = layout.look.definition.rowStyle
-        self.glyph = layout.showsGlyph
+        self.glyph = layout.parts.showsGlyph
             ? WindowGlyphView(windowFrame: data.windowFrame, screenFrame: data.screenFrame)
             : nil
         super.init(frame: .zero)
@@ -578,51 +574,37 @@ final class HopRowView: NSView {
             }
         }
 
-        let keycap = NSRect(x: 10, y: (height - HopMetrics.keycapSize) / 2, width: HopMetrics.keycapSize, height: HopMetrics.keycapSize)
-        let keycapPath = NSBezierPath(roundedRect: keycap, xRadius: 6, yRadius: 6)
-        let letterColor: NSColor
-        switch hintStyle {
-        case .keycap:
-            if isSelected {
-                palette.accent.setFill()
-                keycapPath.fill()
-                letterColor = palette.keycapText
-            } else {
-                palette.border.setStroke()
-                keycapPath.lineWidth = 1
-                keycapPath.stroke()
-                letterColor = palette.secondary
-            }
-        case .plain:
-            // No box: the letter alone, in the accent when selected.
-            letterColor = isSelected ? palette.accent : palette.secondary
-        }
-        if let hint {
-            drawCentered(String(hint), font: HopFonts.keycap, color: letterColor, in: keycap)
-        } else if searching {
-            drawCentered("·", font: HopFonts.keycap, color: letterColor, in: keycap)
+        if parts.showsHintLetters {
+            drawKeycap(height: height)
         }
 
-        data.icon.draw(
-            in: NSRect(x: 44, y: (height - HopMetrics.iconSize) / 2, width: HopMetrics.iconSize, height: HopMetrics.iconSize),
-            from: .zero,
-            operation: .sourceOver,
-            fraction: 1,
-            respectFlipped: true,
-            hints: nil
-        )
+        if parts.showsAppIcon {
+            data.icon.draw(
+                in: NSRect(
+                    x: parts.iconX,
+                    y: (height - HopMetrics.iconSize) / 2,
+                    width: HopMetrics.iconSize,
+                    height: HopMetrics.iconSize
+                ),
+                from: .zero,
+                operation: .sourceOver,
+                fraction: 1,
+                respectFlipped: true,
+                hints: nil
+            )
+        }
 
         if let screenNumber = data.screenNumber {
             drawScreenChip(screenNumber, height: height)
         }
 
-        let textX: CGFloat = 84
+        let textX = parts.titleX
         // The glyph and its gap take 54 pt on the right; without the glyph the title may use that room. The screen
         // chip (when shown) takes its own room, left of the glyph.
         let chipReserve = data.screenNumber == nil ? 0 : HopMetrics.screenChipReserve
-        let textWidth = bounds.width - (glyph == nil ? 12 : 54) - chipReserve - textX
+        let textWidth = bounds.width - parts.rightReserve - chipReserve - textX
         let titleHeight = HopFonts.lineHeight(HopFonts.title)
-        if showsAppName {
+        if parts.showsAppName {
             let appHeight = HopFonts.lineHeight(HopFonts.appName)
             let top = (height - (titleHeight + 1 + appHeight)) / 2
             drawTruncated(
@@ -644,6 +626,38 @@ final class HopRowView: NSView {
                 color: palette.text,
                 in: NSRect(x: textX, y: (height - titleHeight) / 2, width: textWidth, height: titleHeight)
             )
+        }
+    }
+
+    /// The keycap at the left edge: a rounded outline (keycap style) or the letter alone (plain style). Filled with the
+    /// accent when the row is selected (keycap style).
+    private func drawKeycap(height: CGFloat) {
+        let keycap = NSRect(
+            x: PanelLayout.leftInset,
+            y: (height - HopMetrics.keycapSize) / 2,
+            width: HopMetrics.keycapSize,
+            height: HopMetrics.keycapSize
+        )
+        let keycapPath = NSBezierPath(roundedRect: keycap, xRadius: 6, yRadius: 6)
+        let letterColor: NSColor
+        switch hintStyle {
+        case .keycap:
+            if isSelected {
+                palette.accent.setFill()
+                keycapPath.fill()
+                letterColor = palette.keycapText
+            } else {
+                palette.border.setStroke()
+                keycapPath.lineWidth = 1
+                keycapPath.stroke()
+                letterColor = palette.secondary
+            }
+        case .plain:
+            // No box: the letter alone, in the accent when selected.
+            letterColor = isSelected ? palette.accent : palette.secondary
+        }
+        if let hint {
+            drawCentered(String(hint), font: HopFonts.keycap, color: letterColor, in: keycap)
         }
     }
 

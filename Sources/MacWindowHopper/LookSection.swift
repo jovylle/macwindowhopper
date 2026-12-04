@@ -1,7 +1,7 @@
 // LookSection.swift
 // The Look section of the Settings form: a two-column grid of look cards, each with a miniature of the switcher, and
-// under the grid a Customize disclosure holding the four appearance controls (Theme, Row density, position glyph,
-// app name).
+// under the grid a Customize disclosure holding Theme and Row density. The parts of the panel that show (glyph, app
+// name, header and so on) are in the Show section (SettingsView.swift).
 //
 // Gotchas:
 // - A card's button wraps only its face (the miniature, name and tagline). The "Customized" note and its
@@ -68,8 +68,6 @@ struct LookSection: View {
                         Text(density.title).tag(density)
                     }
                 }
-                Toggle("Show position glyph", isOn: store.binding(\.showPositionGlyph))
-                Toggle("Show app name", isOn: store.binding(\.showAppName))
             }
         }
     }

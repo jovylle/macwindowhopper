@@ -36,6 +36,11 @@ struct AppSettingsTests {
         #expect(settings.showPositionGlyph == true)
         #expect(settings.showAppName == true)
         #expect(settings.lookPreset == .hop)
+        #expect(settings.showHeader == true)
+        #expect(settings.showHintLetters == true)
+        #expect(settings.showAppIcon == true)
+        #expect(settings.showScreenChip == true)
+        #expect(settings.showKeyHints == true)
     }
 
     @Test func emptyJSONDecodesToDefaults() throws {
@@ -318,5 +323,97 @@ struct AppSettingsTests {
             let data = try JSONEncoder().encode(settings)
             #expect(try JSONDecoder().decode(AppSettings.self, from: data) == settings)
         }
+    }
+
+    // MARK: Show toggles
+
+    @Test func eachShowToggleRoundTripsOnItsOwn() throws {
+        let off: [AppSettings] = [
+            AppSettings(showHeader: false),
+            AppSettings(showHintLetters: false),
+            AppSettings(showAppIcon: false),
+            AppSettings(showScreenChip: false),
+            AppSettings(showKeyHints: false),
+            AppSettings(showPositionGlyph: false),
+            AppSettings(showAppName: false),
+        ]
+        for settings in off {
+            let data = try JSONEncoder().encode(settings)
+            #expect(try JSONDecoder().decode(AppSettings.self, from: data) == settings)
+        }
+    }
+
+    @Test func allShowTogglesOffRoundTrip() throws {
+        let settings = AppSettings(
+            showPositionGlyph: false,
+            showAppName: false,
+            showHeader: false,
+            showHintLetters: false,
+            showAppIcon: false,
+            showScreenChip: false,
+            showKeyHints: false
+        )
+        let data = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
+        #expect(decoded == settings)
+        #expect(!decoded.showHeader)
+        #expect(!decoded.showHintLetters)
+        #expect(!decoded.showAppIcon)
+        #expect(!decoded.showScreenChip)
+        #expect(!decoded.showKeyHints)
+    }
+
+    @Test func missingShowKeysReadAsTrue() throws {
+        let settings = try Self.decode("{}")
+        #expect(settings.showHeader)
+        #expect(settings.showHintLetters)
+        #expect(settings.showAppIcon)
+        #expect(settings.showScreenChip)
+        #expect(settings.showKeyHints)
+    }
+
+    @Test func showKeysStoredAsFalseDecodeAsFalse() throws {
+        let settings = try Self.decode(#"{"showHeader": false, "showHintLetters": false, "showKeyHints": false}"#)
+        #expect(!settings.showHeader)
+        #expect(!settings.showHintLetters)
+        #expect(!settings.showKeyHints)
+        #expect(settings.showAppIcon)
+        #expect(settings.showScreenChip)
+    }
+
+    @Test func wrongTypedShowKeysFallBackToTrue() throws {
+        let settings = try Self.decode(#"{"showHeader": "no", "showAppIcon": 0, "showScreenChip": null}"#)
+        #expect(settings.showHeader)
+        #expect(settings.showAppIcon)
+        #expect(settings.showScreenChip)
+    }
+
+    @Test func applyingAPresetLeavesTheShowTogglesAlone() {
+        let base = AppSettings(
+            showHeader: false,
+            showHintLetters: false,
+            showAppIcon: false,
+            showScreenChip: false,
+            showKeyHints: false
+        )
+        for look in LookPreset.allCases {
+            let applied = base.applying(look)
+            #expect(!applied.showHeader)
+            #expect(!applied.showHintLetters)
+            #expect(!applied.showAppIcon)
+            #expect(!applied.showScreenChip)
+            #expect(!applied.showKeyHints)
+        }
+    }
+
+    @Test func showTogglesDoNotMarkTheLookCustomized() {
+        var settings = AppSettings.defaults.applying(.mono)
+        settings.showHeader = false
+        settings.showHintLetters = false
+        settings.showAppIcon = false
+        settings.showScreenChip = false
+        settings.showKeyHints = false
+        #expect(settings.lookPreset == .mono)
+        #expect(!settings.isCustomized)
     }
 }

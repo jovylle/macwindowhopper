@@ -17,6 +17,7 @@ mkdir -p "$OUT"
 
 "$BIN" --render-demo "$OUT/hop-hints-dark.png" --dark
 "$BIN" --render-demo "$OUT/hop-hints-light.png" --light
+"$BIN" --render-demo "$OUT/trim-minimal.png" --dark --hide header,hints,icon,appname,glyph,chip,footer
 "$BIN" --render-demo-settings "$OUT/settings-dark.png" --dark
 "$BIN" --render-demo-settings "$OUT/settings-light.png" --light
 "$BIN" --render-demo-settings "$OUT/look-dark.png" --section look --dark
