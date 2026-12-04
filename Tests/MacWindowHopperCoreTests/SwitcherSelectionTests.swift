@@ -1,0 +1,66 @@
+// SwitcherSelectionTests.swift
+// Selection wraps at both ends, opens on the previous window, quick press picks index 1, and keys map to
+// the right commands.
+
+import Testing
+@testable import MacWindowHopperCore
+
+@Suite("Switcher selection")
+struct SwitcherSelectionTests {
+    @Test func nextWrapsToTheFirstWindow() {
+        var selection = SwitcherSelection(count: 3, index: 2)
+        selection.next()
+        #expect(selection.index == 0)
+    }
+
+    @Test func previousWrapsToTheLastWindow() {
+        var selection = SwitcherSelection(count: 3, index: 0)
+        selection.previous()
+        #expect(selection.index == 2)
+    }
+
+    @Test func openingIndexIsThePreviousWindow() {
+        #expect(SwitcherSelection.openingIndex(count: 4) == 1)
+        #expect(SwitcherSelection.openingIndex(count: 2) == 1)
+    }
+
+    @Test func singleOrNoWindowStaysAtZero() {
+        #expect(SwitcherSelection.openingIndex(count: 1) == 0)
+        var one = SwitcherSelection(count: 1)
+        one.next()
+        one.previous()
+        #expect(one.index == 0)
+        var none = SwitcherSelection(count: 0)
+        none.next()
+        none.previous()
+        #expect(none.index == 0)
+    }
+
+    @Test func quickPressPicksIndexOne() {
+        #expect(SwitcherSelection.openingIndex(count: 5) == 1)
+    }
+
+    @Test func quickPressThresholdIsOneHundredMilliseconds() {
+        #expect(SwitcherSelection.isQuickPress(elapsed: 0.05))
+        #expect(SwitcherSelection.isQuickPress(elapsed: 0.099))
+        #expect(!SwitcherSelection.isQuickPress(elapsed: 0.1))
+        #expect(!SwitcherSelection.isQuickPress(elapsed: 0.5))
+    }
+
+    @Test func outOfRangeInitialIndexIsClamped() {
+        #expect(SwitcherSelection(count: 3, index: 9).index == 2)
+        #expect(SwitcherSelection(count: 3, index: -4).index == 0)
+    }
+
+    @Test func tabAndGraveAndArrowsMapToCommands() {
+        #expect(SwitcherKey.command(keyCode: 48, shift: false) == .next)
+        #expect(SwitcherKey.command(keyCode: 48, shift: true) == .previous)
+        #expect(SwitcherKey.command(keyCode: 50, shift: false) == .previous)
+        #expect(SwitcherKey.command(keyCode: 124, shift: false) == .next)
+        #expect(SwitcherKey.command(keyCode: 123, shift: false) == .previous)
+        #expect(SwitcherKey.command(keyCode: 36, shift: false) == .commit)
+        #expect(SwitcherKey.command(keyCode: 76, shift: false) == .commit)
+        #expect(SwitcherKey.command(keyCode: 53, shift: false) == .cancel)
+        #expect(SwitcherKey.command(keyCode: 0, shift: false) == nil)
+    }
+}

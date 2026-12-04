@@ -1,0 +1,147 @@
+// EventTapTrigger.swift
+// The hold-to-switch trigger: a session event tap that sees Option+Tab presses and Option release, and
+// swallows the keys it uses while a switcher session is running. A 2 s health check rebuilds the tap if
+// macOS turned it off.
+//
+// Gotchas:
+// - macOS disables a tap that is slow or that the user input blocks. The callback re-enables it on
+//   tapDisabledByTimeout / tapDisabledByUserInput, and the health check rebuilds it when it is dead.
+// - The tap runs on the main run loop, so the callback must stay quick. Window listing happens inside
+//   the first Tab; a slow Accessibility app can delay it (the messaging timeout bounds this).
+// - Option release is read from flagsChanged. Without it a hold session would never end, so it is the
+//   one event this trigger cannot skip.
+// - Autorepeat Tab presses are swallowed and ignored, so holding Tab does not spin the selection.
+// - Needs Accessibility. Without it the tap cannot be created; the health check retries every 2 s, so a
+//   later grant is picked up without a restart.
+
+import AppKit
+import MacWindowHopperCore
+
+/// What the hold trigger drives. SwitcherController implements it.
+protocol HoldInput: AnyObject {
+    /// True while a hold session (Option+Tab) is pending or showing. Only then are keys swallowed.
+    var isHoldSessionActive: Bool { get }
+    func holdTab(shift: Bool)
+    func holdCommand(_ command: SwitcherCommand)
+    func optionReleased()
+}
+
+final class EventTapTrigger {
+    /// Called after every health check, so the menu bar status stays current.
+    var onChange: (() -> Void)?
+    /// Why the tap is not running, or nil when it is running.
+    private(set) var lastFailure: String?
+
+    private weak var input: HoldInput?
+    private var tap: CFMachPort?
+    private var source: CFRunLoopSource?
+    private var healthTimer: Timer?
+
+    init(input: HoldInput) {
+        self.input = input
+    }
+
+    var isActive: Bool {
+        guard let tap else { return false }
+        return CGEvent.tapIsEnabled(tap: tap)
+    }
+
+    /// Creates the tap and starts the 2 s health check.
+    func start() {
+        rebuild()
+        healthTimer?.invalidate()
+        healthTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            self?.checkHealth()
+        }
+    }
+
+    /// Recreates the tap from scratch. Used after sleep, display changes, and by the menu's re-arm item.
+    @discardableResult
+    func rebuild() -> Bool {
+        teardown()
+        let mask: CGEventMask =
+            (1 << CGEventMask(CGEventType.keyDown.rawValue)) | (1 << CGEventMask(CGEventType.flagsChanged.rawValue))
+        guard let created = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: EventTapTrigger.callback,
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else {
+            lastFailure = AXIsProcessTrusted() ? "macOS did not create the event tap" : "Accessibility not granted"
+            return false
+        }
+        let runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+        tap = created
+        source = runLoopSource
+        lastFailure = nil
+        return true
+    }
+
+    private func checkHealth() {
+        if !isActive {
+            rebuild()
+        }
+        onChange?()
+    }
+
+    private func teardown() {
+        if let source {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+        if let tap {
+            CFMachPortInvalidate(tap)
+        }
+        source = nil
+        tap = nil
+    }
+
+    private static let callback: CGEventTapCallBack = { _, type, event, userInfo in
+        guard let userInfo else { return Unmanaged.passUnretained(event) }
+        let trigger = Unmanaged<EventTapTrigger>.fromOpaque(userInfo).takeUnretainedValue()
+        return trigger.handle(type: type, event: event)
+    }
+
+    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        switch type {
+        case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            if let tap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            return Unmanaged.passUnretained(event)
+        case .keyDown:
+            return handleKeyDown(event)
+        case .flagsChanged:
+            if input?.isHoldSessionActive == true, !event.flags.contains(.maskAlternate) {
+                input?.optionReleased()
+            }
+            return Unmanaged.passUnretained(event)
+        default:
+            return Unmanaged.passUnretained(event)
+        }
+    }
+
+    private func handleKeyDown(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+        let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
+        let flags = event.flags
+        let optionOnly = flags.contains(.maskAlternate)
+            && !flags.contains(.maskCommand)
+            && !flags.contains(.maskControl)
+
+        if keyCode == SwitcherKey.tab && optionOnly {
+            let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+            if !isRepeat {
+                input?.holdTab(shift: flags.contains(.maskShift))
+            }
+            return nil
+        }
+        if input?.isHoldSessionActive == true,
+           let command = SwitcherKey.command(keyCode: keyCode, shift: flags.contains(.maskShift)) {
+            input?.holdCommand(command)
+            return nil
+        }
+        return Unmanaged.passUnretained(event)
+    }
+}
