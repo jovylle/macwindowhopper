@@ -41,6 +41,7 @@ Each link opens the app's action. Run `open "<link>"` in a terminal, or use it f
 | `macwindowhopper://switch` | Opens the switcher. |
 | `macwindowhopper://settings` | Opens Settings. |
 | `macwindowhopper://diagnostics` | Opens the Diagnostics window. |
+| `macwindowhopper://report` | Opens the Report a problem window. Sends nothing until you press Send. |
 
 Other links are ignored.
 
@@ -209,6 +210,46 @@ Open it from the menu bar item (Diagnostics...), with `macwindowhopper://diagnos
   window titles, no file paths). Close.
 
 Preview it without a desktop: `MacWindowHopper --render-demo-diagnostics out.png [--secure-input]`.
+
+## Report a problem
+
+Menu bar item **Report a problem...** (above Diagnostics), or `macwindowhopper://report`, opens a short form. One field
+is required: **What is not working?** A few words are enough. Email is optional and is remembered after you send.
+**Include diagnostics** is on by default. **Show what is sent** prints the exact JSON that Send posts, without the key.
+There is no keyboard shortcut for this window.
+
+Exactly what a report contains, and when anything leaves your Mac, is in [docs/PRIVACY.md](docs/PRIVACY.md).
+
+### Build-time endpoint
+
+The endpoint and key are not in the repository. `scripts/build-app.sh` reads two environment variables:
+
+| Variable | Becomes | Notes |
+| --- | --- | --- |
+| `MWH_SUPPORT_URL` | `MWHSupportURL` in Info.plist | The intake URL, for example `https://<your supportdesk host>/api/intake`. Plain `http` is allowed only for `localhost` or `127.0.0.1`. |
+| `MWH_SUPPORT_KEY` | `MWHSupportKey` in Info.plist | The source key. Never commit it. |
+
+The two keys are written only when both variables are set. Without them the app has no endpoint: the window offers
+**Copy report** and **Open a GitHub issue** instead of Send, and makes no network call. A key built into an app can
+be read from the app, so treat it as public (see docs/PRIVACY.md).
+
+### Setting up a supportdesk source (maintainer)
+
+Add a source for the app to the supportdesk sources file (outside this repository). Its `origins` list is empty,
+because a native app sends no browser origin:
+
+```json
+{ "name": "macwindowhopper", "key": "<random key>", "origins": [] }
+```
+
+Generate the key with a random generator, store it outside the repository, and give it to the build as
+`MWH_SUPPORT_KEY`. Never paste a real key into an issue, a commit or this README.
+
+### Testing
+
+- Preview the window without a desktop. It uses made-up text and reads no endpoint or key:
+  `MacWindowHopper --render-demo-report out.png [--sent|--error] [--no-endpoint]`.
+- The text rules and the response messages are unit tested in Core (`ReportBuilder`, `ReportRequest`, `ReportResponse`).
 
 ## Debugging
 

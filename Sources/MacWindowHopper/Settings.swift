@@ -36,6 +36,8 @@ enum SettingsKey {
     static let density = "mwh.density"
     static let showPositionGlyph = "mwh.showPositionGlyph"
     static let showAppName = "mwh.showAppName"
+    /// The email the "Report a problem" form remembers (ReportModel.swift). It is not a setting.
+    static let reportEmail = "mwh.reportEmail"
 }
 
 final class SettingsStore: ObservableObject {

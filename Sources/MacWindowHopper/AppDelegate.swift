@@ -10,8 +10,10 @@
 //   events to it.
 // - The hold session's own Option+key hotkeys are added and removed by the controller's session callback, so
 //   they are wired here once and never registered directly.
-// - The URL scheme is macwindowhopper://switch (host "switch"), macwindowhopper://settings (host "settings") and
-//   macwindowhopper://diagnostics (host "diagnostics"). Other URLs are ignored.
+// - The URL scheme is macwindowhopper://switch (host "switch"), macwindowhopper://settings (host "settings"),
+//   macwindowhopper://diagnostics (host "diagnostics") and macwindowhopper://report (host "report"). Other URLs are ignored.
+// - The report window reads its endpoint from Info.plist once, when it is first made (ReportConfig.swift). Nothing is sent
+//   until the user presses Send in it.
 // - One TriggerStats object is shared by the controller, the event tap, the hotkey trigger and the Diagnostics window.
 //   The window's "Test Option+Tab" box sets its isChecking flag; while it is set, Option+Tab only counts.
 // - Settings changes reach the triggers through one Combine sink on the store. It sets the hold key on the event
@@ -35,6 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rearm: { [weak self] in self?.rearmTriggers() },
         openAccessibility: { [weak self] in self?.openAccessibilitySettings() }
     )
+    private lazy var reportWindow = ReportWindowController(
+        config: ReportConfig(info: Bundle.main.infoDictionary),
+        defaults: .standard,
+        snapshot: { [weak self] in self?.diagnosticsSnapshot() ?? DiagnosticsSnapshot() }
+    )
     private var settingsSink: AnyCancellable?
     private lazy var eventTap = EventTapTrigger(input: controller, stats: triggerStats)
     private lazy var hotKey = HotKeyTrigger(
@@ -48,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rearm: { [weak self] in self?.rearmTriggers() },
         openAccessibilitySettings: { [weak self] in self?.openAccessibilitySettings() },
         openDiagnostics: { [weak self] in self?.openDiagnostics() },
+        openReport: { [weak self] in self?.openReport() },
         openSettings: { [weak self] in self?.openSettings() }
     ))
 
@@ -85,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "switch": controller.openSticky()
             case "settings": openSettings()
             case "diagnostics": openDiagnostics()
+            case "report": openReport()
             default: break
             }
         }
@@ -102,6 +111,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func openDiagnostics() {
         diagnosticsWindow.show()
+    }
+
+    func openReport() {
+        reportWindow.show()
     }
 
     /// The live snapshot the Diagnostics window reads once a second. Reads only; nothing is changed.

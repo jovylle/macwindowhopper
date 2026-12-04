@@ -15,6 +15,7 @@
 //   (another app owns Option+Tab) is named as such and does not stop the menu.
 // - "Diagnostics..." opens the Diagnostics window (DiagnosticsWindow.swift). It is the place for the live shortcut check;
 //   the status lines above stay as they are.
+// - "Report a problem..." opens the report window (ReportWindow.swift), above Diagnostics. It sends nothing by itself.
 
 import AppKit
 import Carbon
@@ -25,6 +26,7 @@ final class StatusMenu: NSObject {
         let rearm: () -> Void
         let openAccessibilitySettings: () -> Void
         let openDiagnostics: () -> Void
+        let openReport: () -> Void
         let openSettings: () -> Void
     }
 
@@ -101,6 +103,7 @@ final class StatusMenu: NSObject {
         menu.addItem(item("Re-arm triggers", #selector(rearm)))
         menu.addItem(item("Open Accessibility settings", #selector(openAccessibilitySettings)))
         menu.addItem(.separator())
+        menu.addItem(item("Report a problem...", #selector(openReport)))
         menu.addItem(item("Diagnostics...", #selector(openDiagnostics)))
         menu.addItem(item("Settings...", #selector(openSettings), key: ","))
         menu.addItem(item("Quit \(AppInfo.displayName)", #selector(quit), key: "q"))
@@ -126,6 +129,10 @@ final class StatusMenu: NSObject {
 
     @objc private func openDiagnostics() {
         actions.openDiagnostics()
+    }
+
+    @objc private func openReport() {
+        actions.openReport()
     }
 
     @objc private func openSettings() {

@@ -14,6 +14,8 @@
 // - `--diagnose` (DiagnoseCommand.swift) prints the Diagnostics findings and context line for this process, and
 //   `--render-demo-diagnostics <png> [--secure-input]` (DemoDiagnosticsRender.swift) renders the Diagnostics window with
 //   fixed values. Both are checked above NSApplication, like the others.
+// - `--render-demo-report <png> [--sent|--error] [--no-endpoint]` (DemoReportRender.swift) renders the Report a problem
+//   window with made-up text. It sends nothing and reads no endpoint from Info.plist.
 
 import AppKit
 
@@ -36,6 +38,9 @@ if let flag = arguments.firstIndex(of: "--render-demo-settings") {
 }
 if let flag = arguments.firstIndex(of: "--render-demo-diagnostics") {
     exit(DemoDiagnosticsRender.run(arguments: Array(arguments[(flag + 1)...])))
+}
+if let flag = arguments.firstIndex(of: "--render-demo-report") {
+    exit(DemoReportRender.run(arguments: Array(arguments[(flag + 1)...])))
 }
 
 let application = NSApplication.shared
