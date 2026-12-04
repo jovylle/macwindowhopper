@@ -4,6 +4,8 @@
 //
 // Gotchas:
 // - The raw strings are checked on purpose: they are stored in UserDefaults and must not change.
+// - Look presets: applying(_:) sets the four appearance fields, isCustomized is computed, and a stored file with no
+//   lookPreset key reads as hop with its own values kept.
 
 import Foundation
 import Testing
@@ -33,6 +35,7 @@ struct AppSettingsTests {
         #expect(settings.density == .regular)
         #expect(settings.showPositionGlyph == true)
         #expect(settings.showAppName == true)
+        #expect(settings.lookPreset == .hop)
     }
 
     @Test func emptyJSONDecodesToDefaults() throws {
@@ -220,5 +223,100 @@ struct AppSettingsTests {
         #expect(AppSettings(screenScope: .currentScreen).filterOptions.screenScope == .currentScreen)
         // Only the screen scope changes; every other filter field keeps the default.
         #expect(AppSettings(screenScope: .allScreens).filterOptions == WindowFilterOptions(screenScope: .allScreens))
+    }
+
+    // MARK: Look presets
+
+    @Test func applyingAPresetSetsTheFourAppearanceFields() {
+        let settings = AppSettings(theme: .dark, density: .compact, showPositionGlyph: false, showAppName: false)
+            .applying(.hop)
+        #expect(settings.lookPreset == .hop)
+        #expect(settings.theme == .system)
+        #expect(settings.density == .regular)
+        #expect(settings.showPositionGlyph)
+        #expect(settings.showAppName)
+    }
+
+    @Test func applyingAPresetKeepsEveryOtherField() {
+        let base = AppSettings(
+            includeHidden: true,
+            screenScope: .allScreens,
+            excludedBundleIDs: ["com.example.a"],
+            order: .byApp,
+            showDelayMilliseconds: 250,
+            holdModifier: .control
+        )
+        let applied = base.applying(.neon)
+        #expect(applied.includeHidden)
+        #expect(applied.screenScope == .allScreens)
+        #expect(applied.excludedBundleIDs == ["com.example.a"])
+        #expect(applied.order == .byApp)
+        #expect(applied.showDelayMilliseconds == 250)
+        #expect(applied.holdModifier == .control)
+        #expect(applied.theme == .dark)
+        #expect(applied.density == .compact)
+    }
+
+    @Test func everyPresetAppliesWithoutBeingCustomized() {
+        for look in LookPreset.allCases {
+            let applied = AppSettings.defaults.applying(look)
+            #expect(applied.lookPreset == look)
+            #expect(!applied.isCustomized)
+        }
+    }
+
+    @Test func changingOneValueAfterAPresetMarksItCustomized() {
+        var settings = AppSettings.defaults.applying(.compact)
+        #expect(!settings.isCustomized)
+        settings.showAppName = true
+        #expect(settings.lookPreset == .compact)
+        #expect(settings.isCustomized)
+        settings.showAppName = false
+        #expect(!settings.isCustomized)
+    }
+
+    @Test func resetToPresetClearsTheCustomization() {
+        var settings = AppSettings.defaults.applying(.ocean)
+        settings.theme = .light
+        #expect(settings.isCustomized)
+        let reset = settings.applying(settings.lookPreset)
+        #expect(!reset.isCustomized)
+        #expect(reset.theme == .dark)
+    }
+
+    @Test func defaultsAreNotCustomized() {
+        #expect(!AppSettings.defaults.isCustomized)
+    }
+
+    @Test func storedFileWithoutALookReadsAsHopWithItsOwnValues() throws {
+        // A user from before looks: no lookPreset key. Their values stay; the look reads as hop.
+        let plain = try Self.decode(#"{"includeHidden": true, "showAppName": true}"#)
+        #expect(plain.lookPreset == .hop)
+        #expect(plain.includeHidden)
+        #expect(!plain.isCustomized)
+
+        let dark = try Self.decode(#"{"theme": "dark"}"#)
+        #expect(dark.lookPreset == .hop)
+        #expect(dark.theme == .dark)
+        #expect(dark.isCustomized)
+
+        let compact = try Self.decode(#"{"density": "compact", "showAppName": false}"#)
+        #expect(compact.density == .compact)
+        #expect(compact.showAppName == false)
+        #expect(compact.isCustomized)
+    }
+
+    @Test func unknownLookFallsBackToHopAndKeepsTheOtherValues() throws {
+        let settings = try Self.decode(#"{"lookPreset": "zigzag", "theme": "dark"}"#)
+        #expect(settings.lookPreset == .hop)
+        #expect(settings.theme == .dark)
+    }
+
+    @Test func lookPresetRoundTripsWithTheOtherFields() throws {
+        for look in LookPreset.allCases {
+            let settings = AppSettings(lookPreset: look, theme: .light)
+            let data = try JSONEncoder().encode(settings)
+            #expect(try JSONDecoder().decode(AppSettings.self, from: data) == settings)
+        }
     }
 }

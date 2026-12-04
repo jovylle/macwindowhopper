@@ -185,6 +185,7 @@ applies to the next switcher session. Settings are stored in UserDefaults under 
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| Look | Hop | Picks one of six looks (see Looks). Choosing a look sets Theme, Row density, Show position glyph and Show app name. Under Customize, change one of them; the card then says "Customized", and "Reset to preset" puts the look's values back. |
 | Launch at login | off | Starts the app at login (SMAppService). An error is shown inline. |
 | Show menu bar icon | on | Hides the menu bar item. Then open Settings with `macwindowhopper://settings` or by launching the app again. |
 | Include minimized windows | off | Lists minimized windows too. |
@@ -202,7 +203,26 @@ applies to the next switcher session. Settings are stored in UserDefaults under 
 
 The About section shows the name, the version from the app's Info.plist, and the repository URL (as plain text).
 
-Preview the Settings layout without a desktop: `MacWindowHopper --render-demo-settings out.png [--dark|--light]`.
+Preview the Settings layout without a desktop: `MacWindowHopper --render-demo-settings out.png [--dark|--light]`, or only the Look section with `--section look`.
+
+## Looks
+
+The Look section of Settings shows six cards. Each card is a miniature of the switcher in that look. Click one and the next
+switcher session uses it. Cards keep the keyboard: Tab reaches them, and the arrow keys move between them. A look that follows
+the system theme shows in the Settings window's current appearance.
+
+| Look | What it is | Panel (dark) |
+| --- | --- | --- |
+| **Hop** (default) | The original amber look on a warm dark panel. | ![Hop panel](assets/screenshots/preset-hop-dark.png) |
+| **Compact** | The Hop palette with 36 pt rows, titles only. | ![Compact panel](assets/screenshots/preset-compact-dark.png) |
+| **Mono** | Grayscale, plain letters, pill selection, no position glyph. | ![Mono panel](assets/screenshots/preset-mono-dark.png) |
+| **Ocean** | Deep blue, always dark, pill selection, larger corners. | ![Ocean panel](assets/screenshots/preset-ocean-dark.png) |
+| **Paper** | Warm paper with a green accent, always light. | ![Paper panel](assets/screenshots/preset-paper-dark.png) |
+| **Neon** | Near-black with a bright mint accent, compact, pill selection. | ![Neon panel](assets/screenshots/preset-neon-dark.png) |
+
+Ocean is always dark and Paper is always light, so each has one palette. The panels above are drawn with `--dark`; Paper still
+shows its light colors, because its palette has no dark side. Paper's secondary text is about 4.2:1 against its background,
+below the 4.5:1 that the text and accent pairs meet.
 
 ## Design: Hop Hints
 
@@ -430,6 +450,10 @@ Made with fake data by `scripts/capture-demo-screenshots.sh`; nothing here is a 
 | Settings, dark | Settings, light |
 | --- | --- |
 | ![Settings, dark](assets/screenshots/settings-dark.png) | ![Settings, light](assets/screenshots/settings-light.png) |
+
+| Look section, dark | Look section, light |
+| --- | --- |
+| ![Look section, dark](assets/screenshots/look-dark.png) | ![Look section, light](assets/screenshots/look-light.png) |
 
 | Diagnostics, healthy | Diagnostics, Secure Event Input |
 | --- | --- |

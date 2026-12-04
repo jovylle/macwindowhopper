@@ -33,6 +33,7 @@ enum SettingsKey {
     static let order = "mwh.order"
     static let showDelayMilliseconds = "mwh.showDelayMilliseconds"
     static let holdModifier = "mwh.holdModifier"
+    static let lookPreset = "mwh.lookPreset"
     static let theme = "mwh.theme"
     static let density = "mwh.density"
     static let showPositionGlyph = "mwh.showPositionGlyph"
@@ -83,6 +84,7 @@ final class SettingsStore: ObservableObject {
             showDelayMilliseconds: (defaults.object(forKey: SettingsKey.showDelayMilliseconds) as? Int)
                 ?? fallback.showDelayMilliseconds,
             holdModifier: rawValue(SettingsKey.holdModifier, defaults) ?? fallback.holdModifier,
+            lookPreset: rawValue(SettingsKey.lookPreset, defaults) ?? fallback.lookPreset,
             theme: rawValue(SettingsKey.theme, defaults) ?? fallback.theme,
             density: rawValue(SettingsKey.density, defaults) ?? fallback.density,
             showPositionGlyph: bool(SettingsKey.showPositionGlyph, defaults) ?? fallback.showPositionGlyph,
@@ -101,6 +103,7 @@ final class SettingsStore: ObservableObject {
         defaults.set(settings.order.rawValue, forKey: SettingsKey.order)
         defaults.set(settings.showDelayMilliseconds, forKey: SettingsKey.showDelayMilliseconds)
         defaults.set(settings.holdModifier.rawValue, forKey: SettingsKey.holdModifier)
+        defaults.set(settings.lookPreset.rawValue, forKey: SettingsKey.lookPreset)
         defaults.set(settings.theme.rawValue, forKey: SettingsKey.theme)
         defaults.set(settings.density.rawValue, forKey: SettingsKey.density)
         defaults.set(settings.showPositionGlyph, forKey: SettingsKey.showPositionGlyph)

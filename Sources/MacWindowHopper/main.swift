@@ -7,10 +7,11 @@
 // - LSUIElement in Info.plist does the same for the .app; setting the policy here also covers `swift run`.
 // - The --list check must stay above NSApplication.shared: starting the app would create the UI and triggers.
 // - `--list [--all] [--screens all|current]` prints the listing (ListCommand.swift). `--screens` defaults to current.
-// - `--render-demo <png> [--dark|--light] [--search <query>] [--screens all|current] [--short-titles]` (DemoRender.swift)
-//   is checked here too, for the same reason. It draws fake windows to a PNG, reads no windows and never starts the app.
-// - `--render-demo-settings <png> [--dark|--light]` (DemoSettingsRender.swift) renders the Settings form with the
-//   default values, the same way. It reads no preferences and no running apps.
+// - `--render-demo <png> [--dark|--light] [--search <query>] [--screens all|current] [--short-titles] [--preset <name>]`
+//   (DemoRender.swift) is checked here too, for the same reason. It draws fake windows to a PNG, reads no windows and
+//   never starts the app.
+// - `--render-demo-settings <png> [--dark|--light] [--section look]` (DemoSettingsRender.swift) renders the Settings
+//   form with the default values, the same way, or only the Look section. It reads no preferences and no running apps.
 // - `--diagnose` (DiagnoseCommand.swift) prints the Diagnostics findings and context line for this process, and
 //   `--render-demo-diagnostics <png> [--secure-input]` (DemoDiagnosticsRender.swift) renders the Diagnostics window with
 //   fixed values. Both are checked above NSApplication, like the others.

@@ -5,7 +5,7 @@
 // Gotchas:
 // - Hold sessions (Hold+Tab, Hold = Option or Control, see Settings) show the panel only after the quick-press
 //   delay (Settings, 100 ms by default). Released sooner, the session commits index 1 without ever showing UI.
-// - Settings are copied once, when a session starts (`session`). Filter, order, delay, theme, density and the
+// - Settings are copied once, when a session starts (`session`). Filter, order, delay, look, theme, density and the
 //   hold key all come from that copy, so a change applies to the next session, never mid-session.
 // - Hold sessions never take the keyboard, so keys still reach the app underneath. Sticky sessions (menu,
 //   hotkey, URL) make the panel key so Tab, arrows, Return and Esc work.
@@ -399,7 +399,8 @@ final class SwitcherController: HoldInput {
         let layout = HopLayout(
             density: session.density,
             showsGlyph: session.showPositionGlyph,
-            showsAppName: session.showAppName
+            showsAppName: session.showAppName,
+            look: session.lookPreset
         )
         let content = HopPanelContent.make(
             windows: windows,
