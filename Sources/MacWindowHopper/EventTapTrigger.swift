@@ -13,6 +13,9 @@
 // - Autorepeat Tab presses are swallowed and ignored, so holding Tab does not spin the selection.
 // - Needs Accessibility. Without it the tap cannot be created; the health check retries every 2 s, so a
 //   later grant is picked up without a restart.
+// - Under Secure Event Input this tap gets no keyDown events, and Option+Tab then comes from the Carbon hotkey
+//   in HotKeyTrigger. Option release is also polled by SwitcherController. Either path may report the same
+//   press or release; the controller drops the duplicate.
 
 import AppKit
 import MacWindowHopperCore

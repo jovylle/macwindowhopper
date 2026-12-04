@@ -5,8 +5,11 @@
 // Gotchas:
 // - AXIsProcessTrustedWithOptions with the prompt flag is called once on launch. Without the grant the
 //   hotkey, menu and URL triggers still open the switcher; the window list is empty and the icon warns.
-// - Re-arm means: rebuild the event tap and re-register the hotkey. Both are needed after wake, because
-//   a tap can look enabled while macOS has stopped delivering events to it.
+// - Re-arm means: rebuild the event tap and re-register every hotkey (Option+Shift+V and the Option+Tab
+//   fallback). Both are needed after wake, because a tap can look enabled while macOS has stopped delivering
+//   events to it.
+// - The hold session's own Option+key hotkeys are added and removed by the controller's session callback, so
+//   they are wired here once and never registered directly.
 // - The URL scheme is macwindowhopper://switch (host "switch"). Other URLs are ignored.
 
 import AppKit
@@ -15,7 +18,11 @@ import ApplicationServices
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let controller = SwitcherController()
     private lazy var eventTap = EventTapTrigger(input: controller)
-    private lazy var hotKey = HotKeyTrigger(onPress: { [weak self] in self?.controller.openSticky() })
+    private lazy var hotKey = HotKeyTrigger(
+        onSticky: { [weak self] in self?.controller.openSticky() },
+        onHoldTab: { [weak self] shift in self?.controller.holdTab(shift: shift) },
+        onHoldCommand: { [weak self] command in self?.controller.holdCommand(command) }
+    )
     private lazy var statusMenu = StatusMenu(actions: StatusMenu.Actions(
         showWindows: { [weak self] in self?.controller.openSticky() },
         rearm: { [weak self] in self?.rearmTriggers() },
@@ -26,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
 
         eventTap.onChange = { [weak self] in self?.refreshStatus() }
+        controller.onHoldSessionChanged = { [weak self] enabled in self?.hotKey.setHoldKeysEnabled(enabled) }
         eventTap.start()
         hotKey.register()
 
@@ -62,7 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             accessibilityTrusted: AXIsProcessTrusted(),
             tapActive: eventTap.isActive,
             tapFailure: eventTap.lastFailure,
-            hotKeyRegistered: hotKey.isRegistered
+            hotKeyRegistered: hotKey.stickyRegistered,
+            optionTabStatus: hotKey.optionTabStatus
         )
     }
 

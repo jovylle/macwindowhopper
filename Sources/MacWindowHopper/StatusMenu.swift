@@ -7,8 +7,12 @@
 // - The status lines are updated by the health check every 2 s and after each re-arm; they are not live.
 // - "Open Accessibility settings" only opens the pane. Nothing in System Settings is changed.
 // - Use SF Symbols for the icon so it adapts to light and dark menu bars.
+// - "Secure input" reads Secure Event Input and its holder (SecureInput.swift). "Hotkey fallback" shows whether
+//   the Carbon Option+Tab key that replaces the event tap under Secure Event Input registered. A taken key
+//   (another app owns Option+Tab) is named as such and does not stop the menu.
 
 import AppKit
+import Carbon
 
 final class StatusMenu: NSObject {
     struct Actions {
@@ -22,6 +26,8 @@ final class StatusMenu: NSObject {
     private let accessibilityLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let tapLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let hotKeyLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let secureInputLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let fallbackLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
 
     init(actions: Actions) {
         self.actions = actions
@@ -29,8 +35,14 @@ final class StatusMenu: NSObject {
         buildMenu()
     }
 
-    /// Updates the icon and the diagnostic lines.
-    func update(accessibilityTrusted: Bool, tapActive: Bool, tapFailure: String?, hotKeyRegistered: Bool) {
+    /// Updates the icon and the diagnostic lines. `optionTabStatus` is nil when Option+Tab was never attempted.
+    func update(
+        accessibilityTrusted: Bool,
+        tapActive: Bool,
+        tapFailure: String?,
+        hotKeyRegistered: Bool,
+        optionTabStatus: OSStatus?
+    ) {
         let healthy = accessibilityTrusted && tapActive
         let symbol = healthy ? "rectangle.on.rectangle" : "exclamationmark.triangle"
         statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: AppInfo.displayName)
@@ -43,13 +55,22 @@ final class StatusMenu: NSObject {
             tapLine.title = "Event tap: inactive" + (tapFailure.map { " (\($0))" } ?? "")
         }
         hotKeyLine.title = "Open shortcut (Option+Shift+V): " + (hotKeyRegistered ? "registered" : "not registered")
+        secureInputLine.title = SecureInput.statusText()
+        fallbackLine.title = StatusMenu.fallbackText(optionTabStatus)
+    }
+
+    private static func fallbackText(_ status: OSStatus?) -> String {
+        guard let status else { return "Hotkey fallback: not registered yet" }
+        if status == noErr { return "Hotkey fallback: active" }
+        if status == OSStatus(eventHotKeyExistsErr) { return "Hotkey fallback: Option+Tab taken by another app" }
+        return "Hotkey fallback: Option+Tab not registered (error \(status))"
     }
 
     private func buildMenu() {
         let menu = NSMenu()
         menu.addItem(item("Show windows", #selector(showWindows)))
         menu.addItem(.separator())
-        for line in [accessibilityLine, tapLine, hotKeyLine] {
+        for line in [accessibilityLine, tapLine, hotKeyLine, secureInputLine, fallbackLine] {
             line.isEnabled = false
             menu.addItem(line)
         }
