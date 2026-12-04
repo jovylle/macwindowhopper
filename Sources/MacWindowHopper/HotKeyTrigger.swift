@@ -1,78 +1,231 @@
 // HotKeyTrigger.swift
-// Option+Shift+V opens the sticky switcher through Carbon RegisterEventHotKey. It needs no Accessibility
-// permission, so it still works when the event tap cannot run.
+// Carbon RegisterEventHotKey keys, which need no Accessibility permission and no event tap. Two groups:
+// - Always on: Option+Shift+V (opens the sticky switcher), and Option+Tab / Option+Shift+Tab. The Option+Tab
+//   pair is the fallback for the event tap, which sees no keys while Secure Event Input is on.
+// - Session keys: Option+Esc, Option+Return, Option+Left, Option+Right and Option+` . Registered only while a
+//   hold session is pending or showing, and removed when it ends. They carry the same commands as the tap.
 //
 // Gotchas:
-// - Registration can fail when another app already owns the combination. The status is kept so the menu
-//   can say so; the menu item and the URL scheme still work.
-// - The handler is a C function pointer, so it reaches this object through its user data pointer.
-// - The handler is installed once. register() may run again (re-arm) and only re-registers the key.
+// - Registration can fail when another app already owns the combination. The status is kept per key, so
+//   the menu can say which one failed; the other triggers keep working.
+// - One handler is installed for every key. It reads the hotkey id from the event and dispatches by it.
+//   The handler is a C function pointer, so it reaches this object through its user data pointer.
+// - register() (re-arm) unregisters everything and registers the always-on keys again. It brings the
+//   session keys back only while a session is running (the last setHoldKeysEnabled call was true).
+// - Carbon hotkeys are expected to keep working under Secure Event Input. That is not verified on the
+//   real machine yet; see README "Known limits".
 
 import AppKit
 import Carbon
+import MacWindowHopperCore
 
 final class HotKeyTrigger {
+    /// What a key press does.
+    private enum Target {
+        case openSticky
+        case holdTab(shift: Bool)
+        case holdCommand(SwitcherCommand)
+    }
+
+    private struct Binding {
+        let id: UInt32
+        let keyCode: UInt32
+        let modifiers: UInt32
+        let target: Target
+    }
+
+    private struct Registration {
+        let target: Target
+        var ref: EventHotKeyRef?
+        /// The RegisterEventHotKey status (noErr when registered). Nil until an attempt is made.
+        var status: OSStatus?
+    }
+
     /// Four-character signature "MWHP" that identifies our hotkeys to the event system.
     private static let signature: OSType = 0x4D57_4850
-    private static let handler: EventHandlerUPP = { _, _, userData in
-        guard let userData else { return OSStatus(eventNotHandledErr) }
+    private static let stickyID: UInt32 = 1
+    private static let holdTabID: UInt32 = 2
+    private static let holdShiftTabID: UInt32 = 3
+    private static let holdCommandBaseID: UInt32 = 10
+
+    private static let handler: EventHandlerUPP = { _, event, userData in
+        guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+        var hotKeyID = EventHotKeyID()
+        let status = GetEventParameter(
+            event,
+            EventParamName(kEventParamDirectObject),
+            EventParamType(typeEventHotKeyID),
+            nil,
+            MemoryLayout<EventHotKeyID>.size,
+            nil,
+            &hotKeyID
+        )
+        guard status == noErr, hotKeyID.signature == HotKeyTrigger.signature else {
+            return OSStatus(eventNotHandledErr)
+        }
         let trigger = Unmanaged<HotKeyTrigger>.fromOpaque(userData).takeUnretainedValue()
-        trigger.onPress()
+        trigger.press(id: hotKeyID.id)
         return noErr
     }
 
-    private let onPress: () -> Void
-    private var hotKeyRef: EventHotKeyRef?
+    private let onSticky: () -> Void
+    private let onHoldTab: (Bool) -> Void
+    private let onHoldCommand: (SwitcherCommand) -> Void
     private var handlerRef: EventHandlerRef?
-    /// The status of the last registration attempt (noErr when registered).
-    private(set) var lastStatus: OSStatus = noErr
+    /// The status of the last InstallEventHandler attempt. Keys cannot work when it is not noErr.
+    private var handlerStatus: OSStatus = noErr
+    private var registrations: [UInt32: Registration] = [:]
+    private var holdKeysWanted = false
 
-    init(onPress: @escaping () -> Void) {
-        self.onPress = onPress
+    init(
+        onSticky: @escaping () -> Void,
+        onHoldTab: @escaping (Bool) -> Void,
+        onHoldCommand: @escaping (SwitcherCommand) -> Void
+    ) {
+        self.onSticky = onSticky
+        self.onHoldTab = onHoldTab
+        self.onHoldCommand = onHoldCommand
     }
 
-    var isRegistered: Bool {
-        hotKeyRef != nil && lastStatus == noErr
+    /// True when Option+Shift+V registered.
+    var stickyRegistered: Bool {
+        registrations[HotKeyTrigger.stickyID]?.status == noErr
     }
 
+    /// The status of the Option+Tab registration, or nil when it was never attempted.
+    var optionTabStatus: OSStatus? {
+        registrations[HotKeyTrigger.holdTabID]?.status
+    }
+
+    /// Unregisters every key, then registers the always-on keys again (launch and re-arm).
     func register() {
-        unregister()
-        if handlerRef == nil {
-            var spec = EventTypeSpec(
-                eventClass: OSType(kEventClassKeyboard),
-                eventKind: UInt32(kEventHotKeyPressed)
-            )
-            let installStatus = InstallEventHandler(
-                GetApplicationEventTarget(),
-                HotKeyTrigger.handler,
-                1,
-                &spec,
-                Unmanaged.passUnretained(self).toOpaque(),
-                &handlerRef
-            )
-            guard installStatus == noErr else {
-                lastStatus = installStatus
-                return
+        for id in Array(registrations.keys) {
+            remove(id: id)
+        }
+        installHandlerIfNeeded()
+        for binding in HotKeyTrigger.alwaysOnBindings() {
+            add(binding)
+        }
+        if holdKeysWanted {
+            for binding in HotKeyTrigger.sessionBindings() {
+                add(binding)
             }
         }
-        let hotKeyID = EventHotKeyID(signature: HotKeyTrigger.signature, id: 1)
-        lastStatus = RegisterEventHotKey(
-            UInt32(kVK_ANSI_V),
-            UInt32(optionKey | shiftKey),
+    }
+
+    /// Registers the session keys while a hold session runs, and removes them when it ends.
+    func setHoldKeysEnabled(_ enabled: Bool) {
+        holdKeysWanted = enabled
+        for binding in HotKeyTrigger.sessionBindings() {
+            if enabled {
+                add(binding)
+            } else {
+                remove(id: binding.id)
+            }
+        }
+    }
+
+    private static func alwaysOnBindings() -> [Binding] {
+        [
+            Binding(
+                id: stickyID,
+                keyCode: UInt32(kVK_ANSI_V),
+                modifiers: UInt32(optionKey | shiftKey),
+                target: .openSticky
+            ),
+            Binding(
+                id: holdTabID,
+                keyCode: UInt32(SwitcherKey.tab),
+                modifiers: UInt32(optionKey),
+                target: .holdTab(shift: false)
+            ),
+            Binding(
+                id: holdShiftTabID,
+                keyCode: UInt32(SwitcherKey.tab),
+                modifiers: UInt32(optionKey | shiftKey),
+                target: .holdTab(shift: true)
+            )
+        ]
+    }
+
+    /// Option + Esc, Return, Left, Right and grave: the keys a hold session needs. Each maps to the command the
+    /// event tap uses for the same key.
+    private static func sessionBindings() -> [Binding] {
+        let keyCodes: [UInt16] = [
+            SwitcherKey.escape,
+            SwitcherKey.returnKey,
+            SwitcherKey.leftArrow,
+            SwitcherKey.rightArrow,
+            SwitcherKey.grave
+        ]
+        var bindings: [Binding] = []
+        for (offset, keyCode) in keyCodes.enumerated() {
+            guard let command = SwitcherKey.command(keyCode: keyCode, shift: false) else { continue }
+            bindings.append(Binding(
+                id: holdCommandBaseID + UInt32(offset),
+                keyCode: UInt32(keyCode),
+                modifiers: UInt32(optionKey),
+                target: .holdCommand(command)
+            ))
+        }
+        return bindings
+    }
+
+    private func installHandlerIfNeeded() {
+        guard handlerRef == nil else { return }
+        var spec = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
+        handlerStatus = InstallEventHandler(
+            GetApplicationEventTarget(),
+            HotKeyTrigger.handler,
+            1,
+            &spec,
+            Unmanaged.passUnretained(self).toOpaque(),
+            &handlerRef
+        )
+    }
+
+    private func add(_ binding: Binding) {
+        remove(id: binding.id)
+        guard handlerStatus == noErr else {
+            registrations[binding.id] = Registration(target: binding.target, ref: nil, status: handlerStatus)
+            return
+        }
+        var ref: EventHotKeyRef?
+        let hotKeyID = EventHotKeyID(signature: HotKeyTrigger.signature, id: binding.id)
+        let status = RegisterEventHotKey(
+            binding.keyCode,
+            binding.modifiers,
             hotKeyID,
             GetApplicationEventTarget(),
             0,
-            &hotKeyRef
+            &ref
         )
-        if lastStatus != noErr {
-            hotKeyRef = nil
-        }
+        registrations[binding.id] = Registration(
+            target: binding.target,
+            ref: status == noErr ? ref : nil,
+            status: status
+        )
     }
 
-    func unregister() {
-        if let hotKeyRef {
-            _ = UnregisterEventHotKey(hotKeyRef)
+    private func remove(id: UInt32) {
+        if let ref = registrations[id]?.ref {
+            _ = UnregisterEventHotKey(ref)
         }
-        hotKeyRef = nil
+        registrations[id] = nil
+    }
+
+    private func press(id: UInt32) {
+        guard let target = registrations[id]?.target else { return }
+        switch target {
+        case .openSticky:
+            onSticky()
+        case .holdTab(let shift):
+            onHoldTab(shift)
+        case .holdCommand(let command):
+            onHoldCommand(command)
+        }
     }
 }

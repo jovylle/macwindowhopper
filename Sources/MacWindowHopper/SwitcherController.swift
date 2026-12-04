@@ -7,6 +7,12 @@
 //   session commits index 1 without ever showing UI.
 // - Hold sessions never take the keyboard, so keys still reach the app underneath. Sticky sessions (menu,
 //   hotkey, URL) make the panel key so Tab, arrows, Return and Esc work.
+// - Under Secure Event Input the event tap gets no keys, so Option+Tab also arrives from a Carbon hotkey.
+//   One physical press can come through both paths; holdTab drops a second press within 60 ms (PressDeduper).
+// - A hold session also polls Option at 60 Hz. When Option is up, it commits as if released. The tap's
+//   flagsChanged release and the poll can both fire; the second call finds the session idle and does nothing.
+// - While a hold session runs, the hotkey trigger is asked to register Option+Esc/Return/arrows/grave
+//   (onHoldSessionChanged), and removes them when the session ends.
 // - The list is fixed when the session starts. It uses the screen under the pointer at that moment.
 // - The MRU order is updated when an app activates (its focused window) and when we raise a window.
 //   Never sort by CG z-order here.
@@ -35,6 +41,12 @@ final class SwitcherController: HoldInput {
     private var mru = MRUOrdering()
     private var showTimer: Timer?
     private let panel = SwitcherPanel()
+    private var tabDeduper = PressDeduper()
+    private var releaseDetector = OptionReleaseDetector()
+    private var releasePoll: Timer?
+    /// Set by AppDelegate. Called with true when a hold session starts and false when it ends, so the hotkey
+    /// trigger can register the keys the session needs.
+    var onHoldSessionChanged: ((Bool) -> Void)?
 
     init() {
         panel.onCommand = { [weak self] command in self?.handle(command) }
@@ -68,6 +80,8 @@ final class SwitcherController: HoldInput {
     /// Option+Tab (shift = Option+Shift+Tab). Starts a hold session, or moves the selection in one.
     func holdTab(shift: Bool) {
         let started = ProcessInfo.processInfo.systemUptime
+        // The event tap and the Carbon hotkey can both report one press. Only the first one counts.
+        guard tabDeduper.accept(at: started) else { return }
         if case .idle = phase {
             load()
             guard !windows.isEmpty || message != nil else { return }
@@ -75,6 +89,7 @@ final class SwitcherController: HoldInput {
             selection = SwitcherSelection(count: windows.count, index: opening)
             if shift { selection.previous() }
             phase = .pending(startedAt: started)
+            startHoldFallback()
             let remaining = SwitcherSelection.quickPressThreshold - (ProcessInfo.processInfo.systemUptime - started)
             showTimer = Timer.scheduledTimer(withTimeInterval: max(0, remaining), repeats: false) { [weak self] _ in
                 self?.showIfStillPending()
@@ -175,11 +190,37 @@ final class SwitcherController: HoldInput {
     private func endSession() {
         showTimer?.invalidate()
         showTimer = nil
+        stopHoldFallback()
         phase = .idle
         panel.dismiss()
         windows = []
         message = nil
         listingScreen = nil
+    }
+
+    /// Secure Event Input can hide the Option release from the event tap. A hold session therefore also polls
+    /// the modifier state, and asks the hotkey trigger for the keys it needs.
+    private func startHoldFallback() {
+        releaseDetector = OptionReleaseDetector()
+        releasePoll?.invalidate()
+        releasePoll = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            self?.pollOptionState()
+        }
+        onHoldSessionChanged?(true)
+    }
+
+    private func stopHoldFallback() {
+        guard releasePoll != nil else { return }
+        releasePoll?.invalidate()
+        releasePoll = nil
+        onHoldSessionChanged?(false)
+    }
+
+    private func pollOptionState() {
+        let optionHeld = CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate)
+        if releaseDetector.isReleased(optionHeldNow: optionHeld) {
+            optionReleased()
+        }
     }
 
     // MARK: Listing

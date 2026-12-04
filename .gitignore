@@ -1,4 +1,6 @@
 .build/
+.build-check/
+.build-check-test/
 build/
 .swiftpm/
 .DS_Store

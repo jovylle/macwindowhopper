@@ -28,6 +28,22 @@ Any one of these opens the switcher. They work independently.
 Keys while the switcher is open: Tab / Shift+Tab / ` / Left / Right move; Return switches; Esc cancels.
 Clicking a tile switches to it.
 
+### Option+Tab: two paths
+
+- **Event tap** (the normal path): sees the keys and swallows the ones it uses during a hold session.
+- **Secure Event Input fallback:** while another app holds Secure Event Input (for example Terminal's
+  Secure Keyboard Entry, or a password field), macOS hides key presses from event taps. Then:
+  - Carbon hotkeys for Option+Tab and Option+Shift+Tab, registered at launch, start the hold session.
+  - While a hold session runs, Carbon hotkeys for Option+Esc, Option+Return, Option+Left, Option+Right and
+    Option+` do what the same keys do in the tap path.
+  - A 60 Hz poll of the Option key ends the session when Option is released (the tap's release event may be
+    hidden too). Whichever release signal arrives first wins; the second one does nothing.
+  - Both paths can report the same Tab press. A second Tab press within 60 ms is ignored, so the selection
+    moves once.
+
+The hotkeys need no Accessibility permission to register. Listing and raising windows still need it.
+This fallback is designed but **not verified on a real Mac yet**; use the manual test below.
+
 ## Build
 
 Needs the Xcode Command Line Tools (Swift 5.9 or later) on macOS 13 or later.
@@ -61,18 +77,43 @@ The menu shows:
 - `Accessibility: granted / not granted`
 - `Event tap: active / inactive (reason)`
 - `Open shortcut (Option+Shift+V): registered / not registered`
-- `Re-arm triggers`: rebuilds the Option+Tab event tap and re-registers the hotkey.
+- `Secure input: off / ON (held by <app>) / ON (held by pid N) / ON (holder unknown)`: whether Secure Event
+  Input is on and which app holds it. The holder is read from the IORegistry (`IOConsoleUsers`), which is not
+  a public API, so it can show "holder unknown".
+- `Hotkey fallback: active / Option+Tab taken by another app / not registered (error N)`: whether the Carbon
+  Option+Tab hotkey registered. "Taken" means another app already owns that shortcut.
+- `Re-arm triggers`: rebuilds the Option+Tab event tap and re-registers all hotkeys.
 
 The event tap is checked every 2 seconds and rebuilt when macOS turned it off. It is also rebuilt after sleep
 and after display changes.
+
+## Manual test: Secure Event Input
+
+The build and unit tests cannot cover this. Run it on the Mac yourself.
+
+1. In Terminal.app, turn on Shell > Secure Keyboard Entry. Focus a window of another app (not Terminal).
+   Hold Option and press Tab: the switcher should appear. Release Option: the selected window should come
+   forward.
+2. The menu should show `Secure input: ON (held by Terminal)` and `Hotkey fallback: active`.
+3. Turn Secure Keyboard Entry off. Hold Option, press Tab once, and release Option: the selection should move
+   one step, not two. Repeat with several Tab presses while Option is held: each press should move one step.
+
+Record the result of each step. If step 1 fails, the Secure Event Input fallback does not work on this macOS
+version, and the Carbon hotkey assumption under Triggers is wrong.
 
 ## Known limits
 
 - **Spaces:** only windows that Accessibility reports are listed. Windows on other Spaces are not covered.
 - **Full-screen windows:** not covered yet; they may be missing or not raised reliably.
 - **Several displays:** the screen is the one under the pointer. Windows on other displays are not listed.
-- **Secure input:** while a password field or some terminals hold Secure Event Input, the Option+Tab tap
-  cannot see keys. Use the menu item or Option+Shift+V then.
+- **Secure Event Input:** while another app holds it, the event tap gets no key presses. Option+Tab then runs
+  on the Carbon hotkey fallback described under Triggers, which is designed but not yet verified on a real
+  Mac. If that fallback fails, the menu item and Option+Shift+V still open the switcher, and the Diagnostics
+  lines show which path is down. Run the manual test below.
+- **Option+Tab owned by another app:** if another app registered Option+Tab first, the fallback cannot start
+  and the menu says `taken by another app`.
+- **Hotkey autorepeat:** the Carbon hotkey is assumed to fire once per key press, not on autorepeat. If it
+  repeats, holding Tab under Secure Event Input would move the selection too fast. Not verified.
 - **No settings window, no log file, no Trigger test screen yet.**
 - Raising uses public Accessibility calls only. Some apps ignore AXRaise.
 
