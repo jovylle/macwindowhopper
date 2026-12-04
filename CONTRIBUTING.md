@@ -8,7 +8,7 @@ You need the Xcode Command Line Tools (Swift 5.9 or later) on macOS 13 or later.
 
 ```sh
 scripts/check.sh        # the one check: release build with warnings as errors, unit tests, static rules
-scripts/build-app.sh    # build/MacWindowHopper.app (ad hoc signed; does not launch it)
+scripts/build-app.sh    # build/MacWindowHopper.app (signed with your local identity if scripts/setup-signing.sh was run, else ad hoc; does not launch it)
 ```
 
 `scripts/check.sh` must pass with zero warnings before you open a pull request. It builds into `.build-check` and runs

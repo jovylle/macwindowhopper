@@ -506,7 +506,7 @@ final class SwitcherController: HoldInput {
             pointerIndex: pointerIndex,
             scope: session.screenScope,
             all: true
-        ))
+        ), appReads: WindowProvider.lastAppReads)
         needsAccessibility = !AXIsProcessTrusted()
         guard !needsAccessibility else {
             allWindows = []

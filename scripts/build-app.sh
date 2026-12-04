@@ -2,8 +2,11 @@
 # Builds build/MacWindowHopper.app: a release binary, Info.plist, and an ad hoc code signature.
 # Name, bundle identifier and URL scheme come from Sources/MacWindowHopper/AppInfo.swift.
 #
-# Ad hoc signing (codesign --sign -) gives the app a new code identity on every build, so macOS may drop
-# the Accessibility grant after a rebuild. Remove the app from the list and add it again when that happens.
+# Signing: if the local identity "MacWindowHopper Local Signing" exists (scripts/setup-signing.sh creates it once),
+# every build is signed with it, so the app keeps one code identity and macOS keeps the Accessibility approval across
+# rebuilds, for beta and release builds alike (same bundle identifier, same certificate). Set MWH_SIGN_IDENTITY to use a
+# different identity name, for example a Developer ID certificate. Without any identity the build is ad hoc signed,
+# which gives it a new code identity on every build, so macOS may drop the Accessibility grant after a rebuild.
 # Only .build/ (SwiftPM) and build/MacWindowHopper.app are written.
 # MWH_SUPPORT_URL and MWH_SUPPORT_KEY (both or neither) set the "Report a problem" endpoint and key in Info.plist.
 set -eu
@@ -110,5 +113,12 @@ $REPORT_PLIST
 </plist>
 PLIST
 
-codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
+SIGN_IDENTITY="${MWH_SIGN_IDENTITY:-MacWindowHopper Local Signing}"
+if security find-identity -p codesigning 2>/dev/null | grep -q "\"$SIGN_IDENTITY\""; then
+    codesign --force --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID" "$APP"
+    echo "build-app: signed with \"$SIGN_IDENTITY\" (stable identity, the Accessibility approval is kept across builds)"
+else
+    codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
+    echo "build-app: ad hoc signed. Run scripts/setup-signing.sh once so rebuilds keep the Accessibility approval." >&2
+fi
 echo "build-app: built $APP ($BUNDLE_ID)"

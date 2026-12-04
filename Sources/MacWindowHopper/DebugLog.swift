@@ -9,13 +9,14 @@
 import Foundation
 
 enum DebugLog {
-    static func writeLastList(_ text: String) {
+    static func writeLastList(_ text: String, appReads: [String] = []) {
         let directory = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs/MacWindowHopper", isDirectory: true)
         let stamp = ISO8601DateFormatter().string(from: Date())
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try "\(stamp)\n\(text)\n".write(
+            let reads = appReads.isEmpty ? "" : "\nAccessibility reads (status 0 = ok):\n" + appReads.joined(separator: "\n") + "\n"
+            try "\(stamp)\n\(text)\n\(reads)".write(
                 to: directory.appendingPathComponent("last-list.txt"),
                 atomically: true,
                 encoding: .utf8

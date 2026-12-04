@@ -64,6 +64,7 @@ enum WindowProvider {
         let entries = cgWindowEntries()
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         var result: [SwitchableWindow] = []
+        var appReads: [String] = []
 
         for app in NSWorkspace.shared.runningApplications
         where app.activationPolicy == .regular && app.processIdentifier != ownProcessID {
@@ -72,7 +73,17 @@ enum WindowProvider {
             _ = AXUIElementSetMessagingTimeout(appElement, messagingTimeout)
             let appName = app.localizedName ?? "App"
 
-            for element in AXRead.elements(appElement, "AXWindows") {
+            let readStart = ProcessInfo.processInfo.systemUptime
+            var windowsValue: CFTypeRef?
+            let readStatus = AXUIElementCopyAttributeValue(appElement, "AXWindows" as CFString, &windowsValue)
+            let axWindows = (windowsValue as? [AXUIElement]) ?? []
+            for window in axWindows {
+                _ = AXUIElementSetMessagingTimeout(window, messagingTimeout)
+            }
+            let readMilliseconds = Int((ProcessInfo.processInfo.systemUptime - readStart) * 1000)
+            appReads.append("\(appName) (pid \(pid)): AXWindows status \(readStatus.rawValue), \(axWindows.count) windows, \(readMilliseconds) ms")
+
+            for element in axWindows {
                 guard AXRead.string(element, "AXRole") == "AXWindow",
                       let number = windowNumber(element) else {
                     continue
@@ -98,8 +109,13 @@ enum WindowProvider {
                 result.append(SwitchableWindow(candidate: candidate, element: element, appName: appName))
             }
         }
+        lastAppReads = appReads
         return result
     }
+
+    /// One line per regular app from the last snapshot: the Accessibility status code of its AXWindows read, how many
+    /// windows came back and how long the read took. Written to the debug log so a missing window can be explained.
+    private(set) static var lastAppReads: [String] = []
 
     /// The window number of the app's focused window, for recording recency on activation.
     static func focusedWindowID(processID: pid_t) -> UInt32? {

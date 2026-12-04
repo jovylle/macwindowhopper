@@ -321,9 +321,14 @@ Secure Keyboard Entry), or use Option+Shift+V, which does not depend on the even
 
 ### Accessibility after an update
 
-Ad hoc signing gives each build a new code identity. After a rebuild or an update, macOS may ignore the old grant and
-the window list stays empty. Remove MacWindowHopper from System Settings > Privacy & Security > Accessibility, add it
-again, then choose **Re-arm triggers** in the menu.
+macOS ties the Accessibility approval to the app's code identity. An ad hoc signed build gets a new identity on every
+build, so after a rebuild or an update macOS may ignore the old grant and the window list stays empty. Remove
+MacWindowHopper from System Settings > Privacy & Security > Accessibility, add it again, then choose **Re-arm
+triggers** in the menu.
+
+If you build from source, run `scripts/setup-signing.sh` once. It creates a local self-signed identity in your login
+keychain, and `scripts/build-app.sh` then signs every build with it. The identity stays the same, so you approve the app
+once and later rebuilds (beta or release, same bundle identifier) keep the approval.
 
 Without Accessibility the menu item, Option+Shift+V and the URL scheme still open the switcher, but the window list
 stays empty and says "Grant Accessibility to list windows". The menu bar icon shows a warning.
