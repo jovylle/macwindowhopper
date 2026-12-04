@@ -14,6 +14,9 @@
 //   selection leaves it.
 // - The panel width follows the longest title, from 340 to 460 points. Height follows the visible row count.
 // - Row views report accessibility label "<hint>, <title>, <app name>" and their selected state.
+// - Density (row height 44 or 36), the position glyph and the app name come from HopLayout, which the app builds
+//   from AppSettings. With the defaults the drawing is exactly the original layout. Hiding the glyph widens the
+//   title; hiding the app name centers the title in the row.
 
 import AppKit
 import MacWindowHopperCore
@@ -26,7 +29,9 @@ enum HopMetrics {
     static let padding: CGFloat = 10
     static let barHeight: CGFloat = 22
     static let gap: CGFloat = 6
-    static let rowHeight: CGFloat = 44
+    /// Row heights for the two densities (AppSettings.Density).
+    static let regularRowHeight: CGFloat = 44
+    static let compactRowHeight: CGFloat = 36
     static let rowSpacing: CGFloat = 2
     static let maxVisibleRows = 9
     static let messageHeight: CGFloat = 64
@@ -88,6 +93,18 @@ struct HopPalette {
     }
 }
 
+/// How each row is laid out: density, and whether the position glyph and the app name show. The defaults are the
+/// original layout.
+struct HopLayout: Equatable {
+    var density: AppSettings.Density = .regular
+    var showsGlyph = true
+    var showsAppName = true
+
+    var rowHeight: CGFloat {
+        density == .compact ? HopMetrics.compactRowHeight : HopMetrics.regularRowHeight
+    }
+}
+
 /// One window as the panel shows it.
 struct HopRow {
     let title: String
@@ -109,6 +126,8 @@ struct HopPanelContent {
     var screenFrame: CGRect
     /// With no rows: the footer points at Accessibility settings.
     var showsAccessibilityHint: Bool
+    /// Row density and optional parts. The default is the original layout.
+    var layout = HopLayout()
 
     /// Builds the content for the live switcher: one row per window, with its icon and display title.
     static func make(
@@ -116,7 +135,8 @@ struct HopPanelContent {
         selectedIndex: Int,
         message: String?,
         screen: NSScreen,
-        needsAccessibility: Bool
+        needsAccessibility: Bool,
+        layout: HopLayout = HopLayout()
     ) -> HopPanelContent {
         let rows = windows.map { window -> HopRow in
             let raw = window.candidate.title.isEmpty ? window.appName : window.candidate.title
@@ -136,7 +156,8 @@ struct HopPanelContent {
             message: message,
             screenName: screen.localizedName,
             screenFrame: screen.frame,
-            showsAccessibilityHint: needsAccessibility
+            showsAccessibilityHint: needsAccessibility,
+            layout: layout
         )
     }
 }
@@ -181,7 +202,7 @@ final class HopPanelView: NSView {
             listHeight = HopMetrics.messageHeight
         } else {
             let visible = min(content.rows.count, HopMetrics.maxVisibleRows)
-            listHeight = CGFloat(visible) * HopMetrics.rowHeight + CGFloat(visible - 1) * HopMetrics.rowSpacing
+            listHeight = CGFloat(visible) * content.layout.rowHeight + CGFloat(visible - 1) * HopMetrics.rowSpacing
         }
         let height = HopMetrics.padding * 2 + HopMetrics.barHeight * 2 + HopMetrics.gap * 2 + listHeight
         return NSSize(width: ceil(width), height: height)
@@ -252,7 +273,8 @@ final class HopPanelView: NSView {
                 index: index,
                 hint: HintAssigner.letter(forIndex: index),
                 data: content.rows[index],
-                screenFrame: content.screenFrame
+                screenFrame: content.screenFrame,
+                layout: content.layout
             )
             row.palette = palette
             row.isSelected = index == content.selectedIndex
@@ -260,9 +282,9 @@ final class HopPanelView: NSView {
             let slot = CGFloat(index - viewportStart)
             row.frame = NSRect(
                 x: panel.minX + HopMetrics.padding,
-                y: firstRowY + slot * (HopMetrics.rowHeight + HopMetrics.rowSpacing),
+                y: firstRowY + slot * (content.layout.rowHeight + HopMetrics.rowSpacing),
                 width: innerWidth,
-                height: HopMetrics.rowHeight
+                height: content.layout.rowHeight
             )
             addSubview(row)
             rowViews.append(row)
@@ -386,7 +408,7 @@ final class HopRowView: NSView {
     var onClick: ((Int) -> Void)?
     var palette = HopPalette.dark {
         didSet {
-            glyph.palette = palette
+            glyph?.palette = palette
             needsDisplay = true
         }
     }
@@ -400,15 +422,21 @@ final class HopRowView: NSView {
 
     private let hint: Character?
     private let data: HopRow
-    private let glyph: WindowGlyphView
+    private let showsAppName: Bool
+    private let glyph: WindowGlyphView?
 
-    init(index: Int, hint: Character?, data: HopRow, screenFrame: CGRect) {
+    init(index: Int, hint: Character?, data: HopRow, screenFrame: CGRect, layout: HopLayout) {
         self.index = index
         self.hint = hint
         self.data = data
-        self.glyph = WindowGlyphView(windowFrame: data.windowFrame, screenFrame: screenFrame)
+        self.showsAppName = layout.showsAppName
+        self.glyph = layout.showsGlyph
+            ? WindowGlyphView(windowFrame: data.windowFrame, screenFrame: screenFrame)
+            : nil
         super.init(frame: .zero)
-        addSubview(glyph)
+        if let glyph {
+            addSubview(glyph)
+        }
         setAccessibilityElement(true)
         setAccessibilityRole(.row)
         let spoken = hint.map { "\($0), " } ?? ""
@@ -425,7 +453,7 @@ final class HopRowView: NSView {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        glyph.frame = NSRect(
+        glyph?.frame = NSRect(
             x: newSize.width - 12 - HopMetrics.glyphSize.width,
             y: (newSize.height - HopMetrics.glyphSize.height) / 2,
             width: HopMetrics.glyphSize.width,
@@ -473,22 +501,32 @@ final class HopRowView: NSView {
         )
 
         let textX: CGFloat = 84
-        let textWidth = bounds.width - 54 - textX
+        // The glyph and its gap take 54 pt on the right; without the glyph the title may use that room.
+        let textWidth = bounds.width - (glyph == nil ? 12 : 54) - textX
         let titleHeight = HopFonts.lineHeight(HopFonts.title)
-        let appHeight = HopFonts.lineHeight(HopFonts.appName)
-        let top = (height - (titleHeight + 1 + appHeight)) / 2
-        drawTruncated(
-            data.title,
-            font: HopFonts.title,
-            color: palette.text,
-            in: NSRect(x: textX, y: top, width: textWidth, height: titleHeight)
-        )
-        drawTruncated(
-            data.appName,
-            font: HopFonts.appName,
-            color: palette.secondary,
-            in: NSRect(x: textX, y: top + titleHeight + 1, width: textWidth, height: appHeight)
-        )
+        if showsAppName {
+            let appHeight = HopFonts.lineHeight(HopFonts.appName)
+            let top = (height - (titleHeight + 1 + appHeight)) / 2
+            drawTruncated(
+                data.title,
+                font: HopFonts.title,
+                color: palette.text,
+                in: NSRect(x: textX, y: top, width: textWidth, height: titleHeight)
+            )
+            drawTruncated(
+                data.appName,
+                font: HopFonts.appName,
+                color: palette.secondary,
+                in: NSRect(x: textX, y: top + titleHeight + 1, width: textWidth, height: appHeight)
+            )
+        } else {
+            drawTruncated(
+                data.title,
+                font: HopFonts.title,
+                color: palette.text,
+                in: NSRect(x: textX, y: (height - titleHeight) / 2, width: textWidth, height: titleHeight)
+            )
+        }
     }
 
     private func drawCentered(_ text: String, font: NSFont, color: NSColor, in rect: NSRect) {

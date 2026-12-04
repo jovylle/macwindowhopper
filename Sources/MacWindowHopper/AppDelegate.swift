@@ -10,13 +10,23 @@
 //   events to it.
 // - The hold session's own Option+key hotkeys are added and removed by the controller's session callback, so
 //   they are wired here once and never registered directly.
-// - The URL scheme is macwindowhopper://switch (host "switch"). Other URLs are ignored.
+// - The URL scheme is macwindowhopper://switch (host "switch") and macwindowhopper://settings (host "settings").
+//   Other URLs are ignored.
+// - Settings changes reach the triggers through one Combine sink on the store. It sets the hold key on the event
+//   tap, re-registers the hotkeys when the hold key changes, and shows or hides the menu bar item. The sink runs
+//   once at launch with the stored values.
+// - Reopening the app (launching it again, which the hidden menu bar icon relies on) opens Settings.
 
 import AppKit
 import ApplicationServices
+import Combine
+import MacWindowHopperCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let controller = SwitcherController()
+    private let settings = SettingsStore(defaults: .standard)
+    private lazy var controller = SwitcherController(settings: settings)
+    private lazy var settingsWindow = SettingsWindowController(store: settings)
+    private var settingsSink: AnyCancellable?
     private lazy var eventTap = EventTapTrigger(input: controller)
     private lazy var hotKey = HotKeyTrigger(
         onSticky: { [weak self] in self?.controller.openSticky() },
@@ -26,7 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var statusMenu = StatusMenu(actions: StatusMenu.Actions(
         showWindows: { [weak self] in self?.controller.openSticky() },
         rearm: { [weak self] in self?.rearmTriggers() },
-        openAccessibilitySettings: { [weak self] in self?.openAccessibilitySettings() }
+        openAccessibilitySettings: { [weak self] in self?.openAccessibilitySettings() },
+        openSettings: { [weak self] in self?.openSettings() }
     ))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -35,6 +46,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         eventTap.onChange = { [weak self] in self?.refreshStatus() }
         controller.onHoldSessionChanged = { [weak self] enabled, letters in
             self?.hotKey.setHoldKeysEnabled(enabled, letters: letters)
+        }
+        settingsSink = settings.$settings.sink { [weak self] value in
+            self?.applySettings(value)
         }
         eventTap.start()
         hotKey.register()
@@ -55,9 +69,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where url.scheme == AppInfo.urlScheme && url.host == "switch" {
-            controller.openSticky()
+        for url in urls where url.scheme == AppInfo.urlScheme {
+            switch url.host {
+            case "switch": controller.openSticky()
+            case "settings": openSettings()
+            default: break
+            }
         }
+    }
+
+    /// Launching the app again (the way back to Settings when the menu bar icon is hidden) opens Settings.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSettings()
+        return true
+    }
+
+    func openSettings() {
+        settingsWindow.show()
+    }
+
+    /// Applies the settings that the triggers and the menu bar item hold. Called on every change.
+    private func applySettings(_ value: AppSettings) {
+        eventTap.holdModifier = value.holdModifier
+        hotKey.setHoldModifier(value.holdModifier)
+        statusMenu.setIconVisible(value.showMenuBarIcon)
+        refreshStatus()
     }
 
     /// Rebuilds the event tap and re-registers the hotkey, then refreshes the menu bar status.
@@ -73,7 +109,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             tapActive: eventTap.isActive,
             tapFailure: eventTap.lastFailure,
             hotKeyRegistered: hotKey.stickyRegistered,
-            optionTabStatus: hotKey.optionTabStatus
+            optionTabStatus: hotKey.optionTabStatus,
+            holdModifierName: settings.current.holdModifier.displayName
         )
     }
 

@@ -1,9 +1,12 @@
 // StatusMenu.swift
 // The menu bar item: "Show windows" (the trigger that never depends on the keyboard), a few plain status
-// lines for diagnosis, Re-arm triggers, Open Accessibility settings, and Quit. The icon turns into a warning
-// when a trigger is down.
+// lines for diagnosis, Re-arm triggers, Open Accessibility settings, Settings, and Quit. The icon turns into a
+// warning when a trigger is down. The item can be removed (Settings: show menu bar icon off).
 //
 // Gotchas:
+// - With the icon hidden, the menu is not reachable. Settings opens from macwindowhopper://settings or by
+//   launching the app again (AppDelegate.applicationShouldHandleReopen).
+// - The menu object is built once. setIconVisible attaches it to a new status item or removes the item.
 // - The status lines are updated by the health check every 2 s and after each re-arm; they are not live.
 // - "Open Accessibility settings" only opens the pane. Nothing in System Settings is changed.
 // - Use SF Symbols for the icon so it adapts to light and dark menu bars.
@@ -19,10 +22,13 @@ final class StatusMenu: NSObject {
         let showWindows: () -> Void
         let rearm: () -> Void
         let openAccessibilitySettings: () -> Void
+        let openSettings: () -> Void
     }
 
     private let actions: Actions
-    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    /// The menu bar item, or nil while the icon is hidden in Settings.
+    private var statusItem: NSStatusItem?
+    private let menu = NSMenu()
     private let accessibilityLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let tapLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let hotKeyLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -35,18 +41,33 @@ final class StatusMenu: NSObject {
         buildMenu()
     }
 
+    /// Shows or hides the menu bar item. Hiding removes it from the bar; showing puts it back with the same menu.
+    func setIconVisible(_ visible: Bool) {
+        if visible {
+            guard statusItem == nil else { return }
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            item.menu = menu
+            statusItem = item
+        } else if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+    }
+
     /// Updates the icon and the diagnostic lines. `optionTabStatus` is nil when Option+Tab was never attempted.
+    /// `holdModifierName` names the hold key in the fallback line ("Option" or "Control").
     func update(
         accessibilityTrusted: Bool,
         tapActive: Bool,
         tapFailure: String?,
         hotKeyRegistered: Bool,
-        optionTabStatus: OSStatus?
+        optionTabStatus: OSStatus?,
+        holdModifierName: String
     ) {
         let healthy = accessibilityTrusted && tapActive
         let symbol = healthy ? "rectangle.on.rectangle" : "exclamationmark.triangle"
-        statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: AppInfo.displayName)
-        statusItem.button?.toolTip = healthy ? AppInfo.displayName : "\(AppInfo.displayName): a trigger is down"
+        statusItem?.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: AppInfo.displayName)
+        statusItem?.button?.toolTip = healthy ? AppInfo.displayName : "\(AppInfo.displayName): a trigger is down"
 
         accessibilityLine.title = "Accessibility: " + (accessibilityTrusted ? "granted" : "not granted")
         if tapActive {
@@ -56,18 +77,17 @@ final class StatusMenu: NSObject {
         }
         hotKeyLine.title = "Open shortcut (Option+Shift+V): " + (hotKeyRegistered ? "registered" : "not registered")
         secureInputLine.title = SecureInput.statusText()
-        fallbackLine.title = StatusMenu.fallbackText(optionTabStatus)
+        fallbackLine.title = StatusMenu.fallbackText(optionTabStatus, holdKey: holdModifierName + "+Tab")
     }
 
-    private static func fallbackText(_ status: OSStatus?) -> String {
+    private static func fallbackText(_ status: OSStatus?, holdKey: String) -> String {
         guard let status else { return "Hotkey fallback: not registered yet" }
         if status == noErr { return "Hotkey fallback: active" }
-        if status == OSStatus(eventHotKeyExistsErr) { return "Hotkey fallback: Option+Tab taken by another app" }
-        return "Hotkey fallback: Option+Tab not registered (error \(status))"
+        if status == OSStatus(eventHotKeyExistsErr) { return "Hotkey fallback: \(holdKey) taken by another app" }
+        return "Hotkey fallback: \(holdKey) not registered (error \(status))"
     }
 
     private func buildMenu() {
-        let menu = NSMenu()
         menu.addItem(item("Show windows", #selector(showWindows)))
         menu.addItem(.separator())
         for line in [accessibilityLine, tapLine, hotKeyLine, secureInputLine, fallbackLine] {
@@ -78,8 +98,8 @@ final class StatusMenu: NSObject {
         menu.addItem(item("Re-arm triggers", #selector(rearm)))
         menu.addItem(item("Open Accessibility settings", #selector(openAccessibilitySettings)))
         menu.addItem(.separator())
+        menu.addItem(item("Settings...", #selector(openSettings), key: ","))
         menu.addItem(item("Quit \(AppInfo.displayName)", #selector(quit), key: "q"))
-        statusItem.menu = menu
     }
 
     private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
@@ -98,6 +118,10 @@ final class StatusMenu: NSObject {
 
     @objc private func openAccessibilitySettings() {
         actions.openAccessibilitySettings()
+    }
+
+    @objc private func openSettings() {
+        actions.openSettings()
     }
 
     @objc private func quit() {
