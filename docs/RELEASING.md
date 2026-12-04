@@ -39,13 +39,18 @@ is the `VERSION` file. `CFBundleVersion` is the number of git commits, or 1 when
 
 ## Signing and notarization: not done
 
-The app is **ad hoc signed** (`codesign --sign -`), not signed with a Developer ID certificate, and it is **not
-notarized**. The DMG is not signed either. Consequences:
+The released app is **not signed with a Developer ID certificate** and it is **not notarized**. The DMG is not signed
+either. On a developer Mac, `scripts/setup-signing.sh` creates a local self-signed identity ("MacWindowHopper Local
+Signing") and `scripts/build-app.sh` signs with it, so builds keep one code identity and the Accessibility approval
+survives rebuilds. That identity is local: it is not trusted on other Macs. CI builds have no such identity and are ad hoc
+signed. Beta and release builds must keep the same bundle identifier and the same signing identity, or macOS treats them as
+different apps and asks for approval again. Consequences:
 
 - macOS blocks the first launch of a downloaded app. The README explains how to open it (System Settings > Privacy &
   Security > Open Anyway).
-- Each build has a new code identity, so after an update macOS may ignore the Accessibility grant. The README explains
-  how to add it again.
+- A downloaded, ad hoc signed build has a new code identity for each release, so after an update macOS may ignore the
+  Accessibility grant. The README explains how to add it again. A Developer ID certificate would keep one identity
+  across releases.
 - Gatekeeper and quarantine checks do not vouch for the app. The `.sha256` file only checks the download.
 
 To change this, a maintainer would need:
