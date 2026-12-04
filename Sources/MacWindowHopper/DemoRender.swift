@@ -1,10 +1,12 @@
 // DemoRender.swift
-// `MacWindowHopper --render-demo <output.png> [--dark|--light]` draws the Hop Hints panel with fixed fake
-// windows into a PNG at 2x, so the design can be reviewed without a real desktop. It reads no windows, takes
-// no screenshot and shows no UI. main.swift runs it before NSApplication starts.
+// `MacWindowHopper --render-demo <output.png> [--dark|--light] [--search <query>]` draws the Hop Hints panel with
+// fixed fake windows into a PNG at 2x, so the design can be reviewed without a real desktop. It reads no windows,
+// takes no screenshot and shows no UI. main.swift runs it before NSApplication starts. --search draws the search
+// state: the rows are filtered with the same WindowSearch.rank the app uses.
 //
 // Gotchas:
 // - The rows use fake titles and placeholder icon squares. Nothing here calls Accessibility or touches an app.
+// - --search needs a value. Without one the command prints the usage and exits 2.
 // - The PNG is rendered with cacheDisplay into a bitmap that has twice the point size in pixels. If the system
 //   gives a bitmap of another size, an explicit 2x bitmap is used instead.
 // - Without a flag the dark palette is used.
@@ -14,7 +16,7 @@ import AppKit
 import MacWindowHopperCore
 
 enum DemoRender {
-    static let usage = "usage: MacWindowHopper --render-demo <output.png> [--dark|--light]"
+    static let usage = "usage: MacWindowHopper --render-demo <output.png> [--dark|--light] [--search <query>]"
 
     /// Renders the demo. `arguments` are the words after `--render-demo`. Returns the exit status.
     static func run(arguments: [String]) -> Int32 {
@@ -29,7 +31,14 @@ enum DemoRender {
             return 1
         }
 
-        let content = sampleContent()
+        var content = sampleContent()
+        if let flag = arguments.firstIndex(of: "--search") {
+            guard arguments.indices.contains(flag + 1) else {
+                print(usage)
+                return 2
+            }
+            content = searchContent(content, query: arguments[flag + 1])
+        }
         let size = HopPanelView.windowSize(for: content)
         let view = HopPanelView(frame: NSRect(origin: .zero, size: size))
         view.appearance = appearance
@@ -80,6 +89,18 @@ enum DemoRender {
         }
         view.cacheDisplay(in: view.bounds, to: bitmap)
         return bitmap
+    }
+
+    /// The sample content filtered by `query`, as the app shows it while searching: rows that match, the best match
+    /// selected, and the query in the header.
+    static func searchContent(_ content: HopPanelContent, query: String) -> HopPanelContent {
+        let items = content.rows.map { SearchItem(title: $0.title, appName: $0.appName) }
+        var filtered = content
+        filtered.rows = WindowSearch.rank(query: query, items: items).map { content.rows[$0] }
+        filtered.searchQuery = query
+        filtered.selectedIndex = 0
+        filtered.message = filtered.rows.isEmpty ? "No matching windows" : nil
+        return filtered
     }
 
     /// Eight fake windows on a 1440x900 screen, with a mix of positions for the glyph (halves, quarters, full

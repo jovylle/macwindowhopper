@@ -3,8 +3,9 @@
 // - Always on: Option+Shift+V (opens the sticky switcher, always Option), and Hold+Tab / Hold+Shift+Tab, where
 //   Hold is the Settings choice (Option by default, or Control). The Hold+Tab pair is the fallback for the event
 //   tap, which sees no keys while Secure Event Input is on.
-// - Session keys: Hold+Esc, Hold+Return, Hold+Left, Hold+Right and Hold+` . Registered only while a hold session
-//   is pending or showing, and removed when it ends. They carry the same commands as the tap.
+// - Session keys: Hold+Esc, Hold+Return, Hold+Left, Hold+Right, Hold+` , Hold+/ (search), Hold+Backspace (close
+//   window) and Hold+Shift+Backspace (quit app). Registered only while a hold session is pending or showing, and
+//   removed when it ends. They carry the same commands as the tap.
 //   Hop Hints add Hold+<letter> for the letters in use by the session's rows (setHoldKeysEnabled).
 //
 // Gotchas:
@@ -53,11 +54,24 @@ final class HotKeyTrigger {
     private static let holdTabID: UInt32 = 2
     private static let holdShiftTabID: UInt32 = 3
     private static let holdCommandBaseID: UInt32 = 10
+    /// The session keys that carry a fixed command, in id order: key code and whether Shift is part of the key.
+    /// Shift+Backspace is the quit key, so it is its own entry with the Shift modifier.
+    private static let sessionCommandKeys: [(keyCode: UInt16, shift: Bool)] = [
+        (SwitcherKey.escape, false),
+        (SwitcherKey.returnKey, false),
+        (SwitcherKey.leftArrow, false),
+        (SwitcherKey.rightArrow, false),
+        (SwitcherKey.grave, false),
+        (SwitcherKey.slash, false),
+        (SwitcherKey.backspace, false),
+        (SwitcherKey.backspace, true),
+    ]
     /// Hop Hints letters: 100 + the letter's row index (0..25).
     private static let hintLetterBaseID: UInt32 = 100
     /// Every id a hold session can register, so the session's keys can all be removed at its end.
     private static let allSessionIDs: [UInt32] =
-        (0..<5).map { HotKeyTrigger.holdCommandBaseID + UInt32($0) } + (0..<26).map { HotKeyTrigger.hintLetterBaseID + UInt32($0) }
+        (0..<HotKeyTrigger.sessionCommandKeys.count).map { HotKeyTrigger.holdCommandBaseID + UInt32($0) }
+        + (0..<26).map { HotKeyTrigger.hintLetterBaseID + UInt32($0) }
 
     private static let handler: EventHandlerUPP = { _, event, userData in
         guard let event, let userData else { return OSStatus(eventNotHandledErr) }
@@ -173,24 +187,17 @@ final class HotKeyTrigger {
         ]
     }
 
-    /// Hold + Esc, Return, Left, Right and grave: the keys a hold session needs. Each maps to the command the
-    /// event tap uses for the same key. Then Hold + each Hop Hints letter in `letters`.
+    /// Hold + Esc, Return, Left, Right, grave, slash, Backspace and Shift+Backspace: the keys a hold session needs.
+    /// Each maps to the command the event tap uses for the same key. Then Hold + each Hop Hints letter in `letters`.
     private func sessionBindings(letters: [Character]) -> [Binding] {
         let hold = holdModifier.carbonModifier
-        let keyCodes: [UInt16] = [
-            SwitcherKey.escape,
-            SwitcherKey.returnKey,
-            SwitcherKey.leftArrow,
-            SwitcherKey.rightArrow,
-            SwitcherKey.grave
-        ]
         var bindings: [Binding] = []
-        for (offset, keyCode) in keyCodes.enumerated() {
-            guard let command = SwitcherKey.command(keyCode: keyCode, shift: false) else { continue }
+        for (offset, key) in HotKeyTrigger.sessionCommandKeys.enumerated() {
+            guard let command = SwitcherKey.command(keyCode: key.keyCode, shift: key.shift) else { continue }
             bindings.append(Binding(
                 id: HotKeyTrigger.holdCommandBaseID + UInt32(offset),
-                keyCode: UInt32(keyCode),
-                modifiers: UInt32(hold),
+                keyCode: UInt32(key.keyCode),
+                modifiers: UInt32(hold) | (key.shift ? UInt32(shiftKey) : 0),
                 target: .holdCommand(command)
             ))
         }

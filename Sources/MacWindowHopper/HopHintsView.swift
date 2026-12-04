@@ -17,6 +17,11 @@
 // - Density (row height 44 or 36), the position glyph and the app name come from HopLayout, which the app builds
 //   from AppSettings. With the defaults the drawing is exactly the original layout. Hiding the glyph widens the
 //   title; hiding the app name centers the title in the row.
+// - Search (searchQuery non-nil): the header's right text becomes "/ <query>|" (a fixed caret, no blinking), the
+//   keycaps show a dim "·" instead of a letter because letters now type, and the footer lists the search keys.
+// - A notice (for example "This window cannot be closed") replaces the footer text while it is set.
+// - The default footer is wider than the minimum panel (340 pt), so it leaves out "⇧⇥ back" (Shift+Tab still
+//   works; README lists it). Keep the footer short enough to fit 320 pt.
 
 import AppKit
 import MacWindowHopperCore
@@ -128,6 +133,10 @@ struct HopPanelContent {
     var showsAccessibilityHint: Bool
     /// Row density and optional parts. The default is the original layout.
     var layout = HopLayout()
+    /// Non-nil while the panel is searching: the query shown in the header. Nil shows the normal header.
+    var searchQuery: String?
+    /// A one-line footer notice that replaces the footer hints while it is set.
+    var notice: String?
 
     /// Builds the content for the live switcher: one row per window, with its icon and display title.
     static func make(
@@ -136,7 +145,9 @@ struct HopPanelContent {
         message: String?,
         screen: NSScreen,
         needsAccessibility: Bool,
-        layout: HopLayout = HopLayout()
+        layout: HopLayout = HopLayout(),
+        searchQuery: String? = nil,
+        notice: String? = nil
     ) -> HopPanelContent {
         let rows = windows.map { window -> HopRow in
             let raw = window.candidate.title.isEmpty ? window.appName : window.candidate.title
@@ -157,7 +168,9 @@ struct HopPanelContent {
             screenName: screen.localizedName,
             screenFrame: screen.frame,
             showsAccessibilityHint: needsAccessibility,
-            layout: layout
+            layout: layout,
+            searchQuery: searchQuery,
+            notice: notice
         )
     }
 }
@@ -269,12 +282,15 @@ final class HopPanelView: NSView {
         let end = min(viewportStart + HopMetrics.maxVisibleRows, content.rows.count)
 
         for index in viewportStart..<max(end, viewportStart) {
+            // While searching, letters type into the query, so the keycaps show a dot instead of a hint.
+            let searching = content.searchQuery != nil
             let row = HopRowView(
                 index: index,
-                hint: HintAssigner.letter(forIndex: index),
+                hint: searching ? nil : HintAssigner.letter(forIndex: index),
                 data: content.rows[index],
                 screenFrame: content.screenFrame,
-                layout: content.layout
+                layout: content.layout,
+                searching: searching
             )
             row.palette = palette
             row.isSelected = index == content.selectedIndex
@@ -336,11 +352,17 @@ final class HopPanelView: NSView {
             in: band,
             alignment: .left
         )
-        let screenName = content.screenName ?? "This screen"
-        let count = content.rows.count
-        let windows = count == 1 ? "1 window" : "\(count) windows"
+        let rightText: String
+        if let query = content.searchQuery {
+            rightText = "/ \(query)|"
+        } else {
+            let screenName = content.screenName ?? "This screen"
+            let count = content.rows.count
+            let windows = count == 1 ? "1 window" : "\(count) windows"
+            rightText = "\(screenName) · \(windows)"
+        }
         drawText(
-            "\(screenName) · \(windows)",
+            rightText,
             attributes: [.font: HopFonts.caption, .foregroundColor: palette.secondary],
             in: band,
             alignment: .right
@@ -370,8 +392,12 @@ final class HopPanelView: NSView {
             height: HopMetrics.barHeight
         )
         let text: String
-        if !content.rows.isEmpty {
-            text = "⇥ next   ⇧⇥ back   letter hops   ⎋ cancel"
+        if let notice = content.notice {
+            text = notice
+        } else if content.searchQuery != nil {
+            text = "type to filter   ⏎ switch   ⎋ clear"
+        } else if !content.rows.isEmpty {
+            text = "⌫ close   ⇧⌫ quit app   ⇥ next   letter hops   ⎋ cancel"
         } else if content.showsAccessibilityHint {
             text = "Open Accessibility settings in the menu bar   ⎋ cancel"
         } else {
@@ -421,13 +447,23 @@ final class HopRowView: NSView {
     }
 
     private let hint: Character?
+    /// True while searching: the keycap shows a dim dot instead of a hint letter.
+    private let searching: Bool
     private let data: HopRow
     private let showsAppName: Bool
     private let glyph: WindowGlyphView?
 
-    init(index: Int, hint: Character?, data: HopRow, screenFrame: CGRect, layout: HopLayout) {
+    init(
+        index: Int,
+        hint: Character?,
+        data: HopRow,
+        screenFrame: CGRect,
+        layout: HopLayout,
+        searching: Bool = false
+    ) {
         self.index = index
         self.hint = hint
+        self.searching = searching
         self.data = data
         self.showsAppName = layout.showsAppName
         self.glyph = layout.showsGlyph
@@ -489,6 +525,8 @@ final class HopRowView: NSView {
         }
         if let hint {
             drawCentered(String(hint), font: HopFonts.keycap, color: letterColor, in: keycap)
+        } else if searching {
+            drawCentered("·", font: HopFonts.keycap, color: letterColor, in: keycap)
         }
 
         data.icon.draw(

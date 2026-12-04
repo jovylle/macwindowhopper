@@ -29,8 +29,31 @@ Any one of these opens the switcher. They work independently.
 | Option+Shift+V | Opens the switcher (no Accessibility needed for this key). |
 | `macwindowhopper://switch` | Opens the switcher. Run `open "macwindowhopper://switch"` from a terminal or a Shortcut. |
 
-Keys while the switcher is open: Tab / Shift+Tab / ` / Left / Right move; Return switches; Esc cancels.
 Clicking a row switches to it.
+
+### Keys
+
+| Key | While the switcher is open |
+| --- | --- |
+| Tab, Shift+Tab, `, Left, Right | Move the selection. Up and Down do the same in a sticky session and while searching. In a hold session Up and Down reach the app underneath. |
+| Return | Switch to the selected window. While searching, switch to the selected result (none: nothing happens). |
+| Esc | Cancel. While searching, the first Esc leaves search and restores the full list; the second Esc cancels. |
+| Letter | Hop Hints: jump to that row's letter and switch (see Hint letters). |
+| Backspace | Close the selected window: its close button is pressed, and the app decides about unsaved changes. No confirmation. The session stays open and the list is read again. While searching, Backspace deletes a character of the query instead. |
+| Shift+Backspace | Quit the selected window's app (a normal quit request, not a force quit). The session stays open. |
+| / | Start search. In a hold session this makes the session sticky: releasing Option no longer switches, and the panel takes the keyboard. |
+| Letters, digits, space (while searching) | Type into the query. |
+
+The footer shows the close and quit keys when a row is selected. A window that has no close button shows
+"This window cannot be closed" for 1.5 s.
+
+### Search
+
+Press `/` to type a filter. Matching ignores case and accents (`cafe` finds `Café`). The query is split on spaces, and
+every word must appear in the window title or in the app name. Results are ranked: a title or app name that starts with
+the first word comes first, then a word that starts a word inside them, then any other match. Ties keep the recency
+order. Up and Down (or Tab and Shift+Tab) move through the results, Return switches to the selected one, and the
+first Esc goes back to the full list.
 
 ### Hint letters (Hop Hints)
 
@@ -50,8 +73,8 @@ Every row shows a hint letter in a keycap. Press the letter to jump to that wind
 - **Secure Event Input fallback:** while another app holds Secure Event Input (for example Terminal's
   Secure Keyboard Entry, or a password field), macOS hides key presses from event taps. Then:
   - Carbon hotkeys for Option+Tab and Option+Shift+Tab, registered at launch, start the hold session.
-  - While a hold session runs, Carbon hotkeys for Option+Esc, Option+Return, Option+Left, Option+Right and
-    Option+` do what the same keys do in the tap path.
+  - While a hold session runs, Carbon hotkeys for Option+Esc, Option+Return, Option+Left, Option+Right,
+    Option+`, Option+/, Option+Backspace and Option+Shift+Backspace do what the same keys do in the tap path.
   - A 60 Hz poll of the Option key ends the session when Option is released (the tap's release event may be
     hidden too). Whichever release signal arrives first wins; the second one does nothing.
   - Both paths can report the same Tab press. A second Tab press within 60 ms is ignored, so the selection
@@ -160,6 +183,8 @@ exits. It shows no UI and changes nothing. Run it from the build output:
 
 `MacWindowHopper --render-demo <output.png> [--dark|--light]` draws the Hop Hints panel with eight fake windows
 into a 2x PNG, so the design can be reviewed without a real desktop. It reads no windows and takes no screenshot.
+Add `--search <query>` to draw the search state with the fake windows filtered by that query, for example
+`--render-demo out.png --search "des"`.
 
 Each line of `--all` starts with `LISTED` or `REJECTED <reason>`. The reason is the first rule that dropped the
 window: `own-window`, `system-app`, `excluded-app`, `minimized`, `app-hidden`, `not-on-screen-now`,
@@ -191,6 +216,9 @@ version, and the Carbon hotkey assumption under Triggers is wrong.
   on the Carbon hotkey fallback described under Triggers, which is designed but not yet verified on a real
   Mac. If that fallback fails, the menu item and Option+Shift+V still open the switcher, and the Diagnostics
   lines show which path is down. Run the manual test below.
+- **Option+Backspace swallowed during a hold session:** while a hold session runs, Backspace (close), Shift+Backspace
+  (quit app) and `/` (search) are taken by the switcher, with or without Option. Option+Backspace therefore does not
+  reach the app underneath until the session ends.
 - **Option+Tab owned by another app:** if another app registered Option+Tab first, the fallback cannot start
   and the menu says `taken by another app`.
 - **Hotkey autorepeat:** the Carbon hotkey is assumed to fire once per key press, not on autorepeat. If it
