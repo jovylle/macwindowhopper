@@ -14,6 +14,8 @@
 // - While a hold session runs, the hotkey trigger is asked to register Option+Esc/Return/arrows/grave
 //   (onHoldSessionChanged), and removes them when the session ends.
 // - The list is fixed when the session starts. It uses the screen under the pointer at that moment.
+// - Only windows on screen right now are listed (WindowFilter defaults: not on other Spaces, not ghosts).
+//   `MacWindowHopper --list` prints the same list without the UI (ListCommand).
 // - The MRU order is updated when an app activates (its focused window) and when we raise a window.
 //   Never sort by CG z-order here.
 // - Our own windows are never listed, and the switcher never reacts to system windows.
@@ -235,12 +237,13 @@ final class SwitcherController: HoldInput {
 
         // The screen is set before the trust check so the panel can still show the "grant Accessibility"
         // message. Without a screen, showPanel draws nothing and every trigger looks dead.
-        guard let screen = screenUnderPointer() else {
+        guard let screen = WindowProvider.screenUnderPointer() else {
             windows = []
             message = "No screen found"
             return
         }
         listingScreen = screen
+        DebugLog.writeLastList(ListCommand.report(windows: snapshot, screen: screen, all: true))
         guard AXIsProcessTrusted() else {
             windows = []
             message = "Grant Accessibility to list windows"
@@ -256,16 +259,6 @@ final class SwitcherController: HoldInput {
         let found = listed.compactMap { byID[$0.id] }
         windows = mru.sorted(found) { $0.candidate.id }
         message = windows.isEmpty ? "No windows on this screen" : nil
-    }
-
-    private func screenUnderPointer() -> NSScreen? {
-        let screens = NSScreen.screens
-        let frames = screens.enumerated().map { ScreenFrame(id: UInt32($0.offset), frame: $0.element.frame) }
-        guard let found = CoordinateConversion.screen(containing: NSEvent.mouseLocation, in: frames),
-              screens.indices.contains(Int(found.id)) else {
-            return screens.first
-        }
-        return screens[Int(found.id)]
     }
 
     private func noteActivated(processID: pid_t) {

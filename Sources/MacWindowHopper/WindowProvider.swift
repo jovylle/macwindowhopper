@@ -1,7 +1,7 @@
 // WindowProvider.swift
 // Reads the windows the switcher can list, through the Accessibility API. Titles and positions come from AX,
-// so the switcher needs no Screen Recording permission. CGWindowList is used only to read each window's
-// layer, matched by window number.
+// so the switcher needs no Screen Recording permission. CGWindowList's on-screen list (once per snapshot)
+// gives each window's layer, alpha and whether it is on screen right now, matched by window number.
 //
 // Gotchas:
 // - Only regular, running apps are read. Dock and WindowManager are not regular apps, and the core filter
@@ -12,7 +12,10 @@
 //   skipped, because it could not be ordered by recency or raised again later.
 // - AX calls are synchronous IPC on the main thread. Every app and window element gets a 0.2 s messaging
 //   timeout; a timeout is not inherited from the app element, so it is set on each element we read.
-// - Windows on other Spaces may be missing from AX; that is a known limit, not a bug to chase here.
+// - AX still reports windows on other Spaces and some ghost windows. They are not in CGWindowList's on-screen
+//   list, so they get isOnScreenNow = false and the core filter drops them. They stay in the snapshot, so
+//   the MRU order keeps them.
+// - A window with no CG entry gets layer Int.max and alpha 0, never layer 0. Both are rejected by the filter.
 
 import AppKit
 import ApplicationServices
@@ -36,11 +39,22 @@ enum WindowProvider {
         ProcessInfo.processInfo.processIdentifier
     }
 
+    /// The screen under the mouse pointer, or the first screen when no frame contains the pointer.
+    static func screenUnderPointer() -> NSScreen? {
+        let screens = NSScreen.screens
+        let frames = screens.enumerated().map { ScreenFrame(id: UInt32($0.offset), frame: $0.element.frame) }
+        guard let found = CoordinateConversion.screen(containing: NSEvent.mouseLocation, in: frames),
+              screens.indices.contains(Int(found.id)) else {
+            return screens.first
+        }
+        return screens[Int(found.id)]
+    }
+
     /// Every window of every regular running app except this one, unfiltered. Call WindowFilter.listed to
     /// decide what the switcher shows. Empty when Accessibility is not granted.
     static func snapshot() -> [SwitchableWindow] {
         guard AXIsProcessTrusted() else { return [] }
-        let layers = windowLayers()
+        let onScreen = onScreenWindows()
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         var result: [SwitchableWindow] = []
 
@@ -60,15 +74,18 @@ enum WindowProvider {
                     origin: AXRead.point(element, "AXPosition") ?? .zero,
                     size: AXRead.size(element, "AXSize") ?? .zero
                 )
+                let entry = onScreen[number]
                 let candidate = WindowCandidate(
                     id: number,
                     processID: pid,
                     bundleID: app.bundleIdentifier,
                     title: AXRead.string(element, "AXTitle") ?? "",
                     frame: CoordinateConversion.cocoaFrame(fromTopLeftFrame: topLeft, primaryScreenHeight: primaryHeight),
-                    layer: layers[number] ?? 0,
+                    layer: entry?.layer ?? Int.max,
                     isMinimized: AXRead.bool(element, "AXMinimized") ?? false,
-                    isAppHidden: app.isHidden
+                    isAppHidden: app.isHidden,
+                    isOnScreenNow: entry != nil,
+                    alpha: entry?.alpha ?? 0
                 )
                 result.append(SwitchableWindow(candidate: candidate, element: element, appName: appName))
             }
@@ -90,19 +107,29 @@ enum WindowProvider {
         return number
     }
 
-    private static func windowLayers() -> [UInt32: Int] {
-        guard let raw = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else {
+    /// What CGWindowList's on-screen list says about one window: its layer and alpha.
+    struct OnScreenEntry {
+        let layer: Int
+        let alpha: Double
+    }
+
+    /// The windows CGWindowList reports on screen right now, keyed by window number. A window missing from
+    /// this map is not on screen now. Read once per snapshot.
+    private static func onScreenWindows() -> [UInt32: OnScreenEntry] {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let raw = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
             return [:]
         }
-        var layers: [UInt32: Int] = [:]
+        var entries: [UInt32: OnScreenEntry] = [:]
         for entry in raw {
             guard let number = entry[kCGWindowNumber as String] as? Int,
                   let layer = entry[kCGWindowLayer as String] as? Int else {
                 continue
             }
-            layers[UInt32(truncatingIfNeeded: number)] = layer
+            let alpha = entry[kCGWindowAlpha as String] as? Double ?? 0
+            entries[UInt32(truncatingIfNeeded: number)] = OnScreenEntry(layer: layer, alpha: alpha)
         }
-        return layers
+        return entries
     }
 }
 
