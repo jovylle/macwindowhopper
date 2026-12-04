@@ -10,7 +10,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_INFO="$ROOT/Sources/MacWindowHopper/AppInfo.swift"
 EXECUTABLE="MacWindowHopper"
-VERSION="0.1.0"
+ICON="$ROOT/Resources/AppIcon.icns"
 
 read_value() {
     sed -n "s/.*static let $1 = \"\(.*\)\".*/\1/p" "$APP_INFO"
@@ -20,6 +20,22 @@ BUNDLE_ID="$(read_value bundleIdentifier)"
 URL_SCHEME="$(read_value urlScheme)"
 if [ -z "$DISPLAY_NAME" ] || [ -z "$BUNDLE_ID" ] || [ -z "$URL_SCHEME" ]; then
     echo "build-app: could not read displayName, bundleIdentifier and urlScheme from AppInfo.swift" >&2
+    exit 1
+fi
+
+# Version from the VERSION file (see docs/RELEASING.md). The build number is the commit count, or 1 without git.
+VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || true)"
+if [ -z "$VERSION" ]; then
+    echo "build-app: VERSION is missing or empty" >&2
+    exit 1
+fi
+BUILD_NUMBER="$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || true)"
+case "$BUILD_NUMBER" in
+    ''|*[!0-9]*|0) BUILD_NUMBER=1 ;;
+esac
+
+if [ ! -f "$ICON" ]; then
+    echo "build-app: $ICON is missing (run scripts/make-icon.sh)" >&2
     exit 1
 fi
 
@@ -46,6 +62,8 @@ APP="$ROOT/build/$DISPLAY_NAME.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp "$BIN" "$APP/Contents/MacOS/$EXECUTABLE"
+mkdir -p "$APP/Contents/Resources"
+cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -64,10 +82,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>$BUNDLE_ID</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleShortVersionString</key>
     <string>$VERSION</string>
     <key>CFBundleVersion</key>
-    <string>$VERSION</string>
+    <string>$BUILD_NUMBER</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>

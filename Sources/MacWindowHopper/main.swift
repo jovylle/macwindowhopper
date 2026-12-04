@@ -16,6 +16,7 @@
 //   fixed values. Both are checked above NSApplication, like the others.
 // - `--render-demo-report <png> [--sent|--error] [--no-endpoint]` (DemoReportRender.swift) renders the Report a problem
 //   window with made-up text. It sends nothing and reads no endpoint from Info.plist.
+// - `--render-icon <png>` (IconRender.swift) draws the 1024 x 1024 app icon into a PNG for scripts/make-icon.sh.
 
 import AppKit
 
@@ -41,6 +42,9 @@ if let flag = arguments.firstIndex(of: "--render-demo-diagnostics") {
 }
 if let flag = arguments.firstIndex(of: "--render-demo-report") {
     exit(DemoReportRender.run(arguments: Array(arguments[(flag + 1)...])))
+}
+if let flag = arguments.firstIndex(of: "--render-icon") {
+    exit(IconRender.run(arguments: Array(arguments[(flag + 1)...])))
 }
 
 let application = NSApplication.shared
