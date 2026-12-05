@@ -1,6 +1,9 @@
 // SwitcherSelectionTests.swift
 // Selection wraps at both ends, opens on the previous window, quick press picks index 1, and keys map to
-// the right commands.
+// the right commands, including the action keys (Backspace, Shift+Backspace), "/" and Up/Down.
+//
+// Gotchas:
+// - Key codes are the HIToolbox numbers (kVK_*), so these tests fail if a key constant is typed wrong.
 
 import Testing
 @testable import MacWindowHopperCore
@@ -62,5 +65,19 @@ struct SwitcherSelectionTests {
         #expect(SwitcherKey.command(keyCode: 76, shift: false) == .commit)
         #expect(SwitcherKey.command(keyCode: 53, shift: false) == .cancel)
         #expect(SwitcherKey.command(keyCode: 0, shift: false) == nil)
+    }
+
+    @Test func backspaceClosesAndShiftBackspaceQuits() {
+        #expect(SwitcherKey.command(keyCode: 51, shift: false) == .closeWindow)
+        #expect(SwitcherKey.command(keyCode: 51, shift: true) == .quitApp)
+    }
+
+    @Test func upAndDownMoveTheSelection() {
+        #expect(SwitcherKey.command(keyCode: 126, shift: false) == .previous)
+        #expect(SwitcherKey.command(keyCode: 125, shift: false) == .next)
+        #expect(SwitcherKey.isVerticalArrow(126))
+        #expect(SwitcherKey.isVerticalArrow(125))
+        #expect(!SwitcherKey.isVerticalArrow(123))
+        #expect(!SwitcherKey.isVerticalArrow(51))
     }
 }

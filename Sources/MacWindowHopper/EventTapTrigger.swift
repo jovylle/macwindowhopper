@@ -11,8 +11,21 @@
 // - Option release is read from flagsChanged. Without it a hold session would never end, so it is the
 //   one event this trigger cannot skip.
 // - Autorepeat Tab presses are swallowed and ignored, so holding Tab does not spin the selection.
+// - Option+letter is a Hop Hints jump only while a hold session runs, Hint letters are on, and the letter is a listed
+//   row's hint. Any other Option+letter passes through unchanged, so it still types into the app underneath.
+// - Backspace (close) and Shift+Backspace (quit app) are session keys like the arrows, so during a hold session
+//   they are swallowed. Option+Backspace is therefore swallowed too while a hold session runs.
+// - Up and Down are not swallowed during a hold session: they belong to the app underneath until the panel has the
+//   keyboard (a sticky session). The panel handles them once it is sticky.
+// - The hold key is the Settings choice (Option or Control). `holdModifier` is set by AppDelegate. A key press
+//   counts as a hold press only when the hold key is down and Command and the other hold key are not.
 // - Needs Accessibility. Without it the tap cannot be created; the health check retries every 2 s, so a
 //   later grant is picked up without a restart.
+// - Under Secure Event Input this tap gets no keyDown events, and Option+Tab then comes from the Carbon hotkey
+//   in HotKeyTrigger. Option release is also polled by SwitcherController. Either path may report the same
+//   press or release; the controller drops the duplicate.
+// - During a Diagnostics shortcut check (TriggerStats.isChecking) each Option+Tab keyDown is counted as "seen by key
+//   listener", autorepeats included. It is still swallowed, and SwitcherController does not open the switcher.
 
 import AppKit
 import MacWindowHopperCore
@@ -23,6 +36,9 @@ protocol HoldInput: AnyObject {
     var isHoldSessionActive: Bool { get }
     func holdTab(shift: Bool)
     func holdCommand(_ command: SwitcherCommand)
+    /// Option+letter during a hold session. Returns true when the letter is a listed row's hint (the key is then
+    /// swallowed); false lets the key pass to the app.
+    func holdHint(_ letter: Character) -> Bool
     func optionReleased()
 }
 
@@ -31,14 +47,18 @@ final class EventTapTrigger {
     var onChange: (() -> Void)?
     /// Why the tap is not running, or nil when it is running.
     private(set) var lastFailure: String?
+    /// The key that starts and holds a session (Settings). Read on every event.
+    var holdModifier: AppSettings.HoldModifier = .option
 
     private weak var input: HoldInput?
+    private let stats: TriggerStats
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var healthTimer: Timer?
 
-    init(input: HoldInput) {
+    init(input: HoldInput, stats: TriggerStats) {
         self.input = input
+        self.stats = stats
     }
 
     var isActive: Bool {
@@ -114,7 +134,7 @@ final class EventTapTrigger {
         case .keyDown:
             return handleKeyDown(event)
         case .flagsChanged:
-            if input?.isHoldSessionActive == true, !event.flags.contains(.maskAlternate) {
+            if input?.isHoldSessionActive == true, !event.flags.contains(holdModifier.eventFlag) {
                 input?.optionReleased()
             }
             return Unmanaged.passUnretained(event)
@@ -126,20 +146,27 @@ final class EventTapTrigger {
     private func handleKeyDown(_ event: CGEvent) -> Unmanaged<CGEvent>? {
         let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         let flags = event.flags
-        let optionOnly = flags.contains(.maskAlternate)
+        let holdOnly = flags.contains(holdModifier.eventFlag)
             && !flags.contains(.maskCommand)
-            && !flags.contains(.maskControl)
+            && !flags.contains(holdModifier.otherEventFlag)
 
-        if keyCode == SwitcherKey.tab && optionOnly {
+        if keyCode == SwitcherKey.tab && holdOnly {
+            stats.recordKeyListenerTab()
             let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
             if !isRepeat {
                 input?.holdTab(shift: flags.contains(.maskShift))
             }
             return nil
         }
-        if input?.isHoldSessionActive == true,
+        if input?.isHoldSessionActive == true, !SwitcherKey.isVerticalArrow(keyCode),
            let command = SwitcherKey.command(keyCode: keyCode, shift: flags.contains(.maskShift)) {
             input?.holdCommand(command)
+            return nil
+        }
+        // Option+letter during a hold session jumps to that row's Hop Hints letter, when the row exists.
+        if input?.isHoldSessionActive == true, holdOnly,
+           let letter = HintAssigner.letter(forKeyCode: keyCode),
+           input?.holdHint(letter) == true {
             return nil
         }
         return Unmanaged.passUnretained(event)

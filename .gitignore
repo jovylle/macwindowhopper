@@ -1,4 +1,10 @@
 .build/
+.build-check/
+.build-check-test/
 build/
 .swiftpm/
 .DS_Store
+
+# Packaging output and the DMG
+*.dmg
+.build-check*/

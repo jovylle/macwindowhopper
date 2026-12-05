@@ -7,6 +7,11 @@
 // - A quick press (Option released within 100 ms of the first Tab) switches to index 1 without showing UI.
 // - next/previous wrap around the ends.
 // - With 0 or 1 windows there is nothing to move to; selection stays at index 0 and never goes negative.
+// - Hop Hints letters are not in SwitcherKey.command. They become .hop(letter) through HintAssigner, and only
+//   when the key is a letter key with the right modifiers (the callers check that).
+// - Backspace and Shift+Backspace close the selected window and quit its app. Up and Down move the selection in a
+//   sticky session. During a hold session the event tap passes them through (SwitcherKey.isVerticalArrow), so
+//   arrows still reach the app underneath until the panel has the keyboard.
 
 import Foundation
 
@@ -15,6 +20,12 @@ public enum SwitcherCommand: Equatable, Sendable {
     case previous
     case commit
     case cancel
+    /// A Hop Hints letter: jump to that row and commit it at once (see HintAssigner).
+    case hop(Character)
+    /// Backspace: close the selected window.
+    case closeWindow
+    /// Shift+Backspace: quit the selected window's app.
+    case quitApp
 }
 
 public struct SwitcherSelection: Equatable, Sendable {
@@ -60,6 +71,9 @@ public enum SwitcherKey {
     public static let keypadEnter: UInt16 = 76
     public static let leftArrow: UInt16 = 123
     public static let rightArrow: UInt16 = 124
+    public static let downArrow: UInt16 = 125
+    public static let upArrow: UInt16 = 126
+    public static let backspace: UInt16 = 51
 
     /// The command a key press means while the switcher is open, or nil for keys it ignores.
     /// - Parameter shift: whether Shift is held (Shift+Tab goes back).
@@ -71,7 +85,16 @@ public enum SwitcherKey {
         case leftArrow: return .previous
         case returnKey, keypadEnter: return .commit
         case escape: return .cancel
+        case upArrow: return .previous
+        case downArrow: return .next
+        case backspace: return shift ? .quitApp : .closeWindow
         default: return nil
         }
+    }
+
+    /// True for Up and Down. The event tap lets these through during a hold session; they only move the
+    /// selection once the panel has the keyboard (a sticky session).
+    public static func isVerticalArrow(_ keyCode: UInt16) -> Bool {
+        keyCode == upArrow || keyCode == downArrow
     }
 }
