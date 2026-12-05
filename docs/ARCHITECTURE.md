@@ -104,6 +104,10 @@ code that opens a connection for a report, and it runs only after Send is presse
 - `--render-demo`, `--render-demo-settings`, `--render-demo-diagnostics`, `--render-demo-report` (demo renders with fake data)
 - `--render-icon` (`IconRender`), used by `scripts/make-icon.sh`
 
+## Other folders
+
+- `site/`: the static landing page (`index.html`, `assets/`). It has no build step and no scripts. `.github/workflows/pages.yml` publishes it, and `scripts/check-site.sh` checks it.
+
 ## Where things run
 
 - The event tap, Carbon hotkeys, panel and Accessibility calls run on the main thread. The tap callback must stay quick,

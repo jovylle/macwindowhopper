@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Landing page in `site/` (one static HTML file with inline CSS, no scripts), published to GitHub Pages by
+  `.github/workflows/pages.yml`. `scripts/check-site.sh` checks it from `scripts/check.sh`.
+- README: a Demo section with the GIF, a link to the full-quality MP4 and a link to the website.
 - Removed the search feature (`/`, Option+Tab search mode, `--render-demo --search`).
 - Removed the Esc cancel hint from the footer. Escape still cancels.
 - Show settings: switch off the header, the hint letters (which also disables jump-by-letter), the app icon, the app
