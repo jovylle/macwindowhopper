@@ -7,6 +7,9 @@
 - Show settings: switch off the header, the hint letters (which also disables jump-by-letter), the app icon, the app
   name, the position glyph, the screen-number chip and the key hints. Each defaults to on; presets do not change them.
 - `--render-demo --hide <parts>` previews the panel with parts switched off.
+- `--render-demo --selected <n>` and `--rows <n>` put the selection on a row and draw the first n fake rows. Both are
+  clamped. Without them the render does not change.
+- `scripts/export-demo-frames.sh <out-dir>` writes the demo video frames (fake data, transparent 2x panel PNGs).
 
 ## 0.1.0 - 2026-12-04
 
