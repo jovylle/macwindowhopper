@@ -4,7 +4,8 @@
 #   2. the unit tests,
 #   3. static rules: Core stays pure, no unsafe constructs, no force unwraps (heuristic), no AI attribution in
 #      tracked files, no file over 1 MB under Sources, Tests or docs, a "Gotchas:" header in every Swift source,
-#      and `sh -n` on every shell script.
+#      and `sh -n` on every shell script,
+#   4. the landing page rules for site/ (scripts/check-site.sh).
 # Each failed rule prints a FAIL line with the matches. The script exits 1 if anything failed, 0 otherwise.
 #
 # Gotchas:
@@ -129,6 +130,13 @@ if [ -n "$bad" ]; then
     fail "shell syntax error (sh -n):$bad"
 else
     pass "every scripts/*.sh passes sh -n"
+fi
+
+# Landing page in site/: one h1, external links limited to the project, alt text, referenced files, size, video, scripts.
+# The rules live in scripts/check-site.sh, which prints its own ok and FAIL lines.
+echo "== 4. landing page (site/)"
+if ! scripts/check-site.sh; then
+    fail "landing page rules failed. Read the FAIL lines above."
 fi
 
 if [ "$FAILURES" -gt 0 ]; then

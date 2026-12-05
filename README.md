@@ -2,6 +2,15 @@
 
 Hold Option and press Tab to hop between the windows on the screen under your pointer.
 
+## Demo
+
+![Demo: hold Option and press Tab to move through the window list, then release Option to raise a window](assets/demo/macwindowhopper-demo.gif)
+
+- [Full-quality video with sound (MP4, 32 s)](https://github.com/jovylle/macwindowhopper/releases/download/v0.1.0/MacWindowHopper-demo.mp4)
+- [Website](https://jovylle.github.io/macwindowhopper/)
+
+The demo video uses invented windows only.
+
 MacWindowHopper is a macOS menu bar app (no Dock icon, no dependencies) that lists the windows on the current screen,
 lets you pick one, and raises it when you release Option. Status: version 0.1.0, the first public release.
 See [CHANGELOG.md](CHANGELOG.md).
@@ -165,7 +174,7 @@ Every row shows a hint letter in a keycap. Press the letter to jump to that wind
     moves once.
 
 The hotkeys need no Accessibility permission to register. Listing and raising windows still need it.
-This fallback is designed but **not verified on a real Mac yet**; use the manual test under Troubleshooting.
+The fallback was tested on a Mac running macOS 26 while a test process held Secure Event Input: Option+Tab opened the switcher and releasing Option closed it (key presses were sent by a program, not typed by hand). Holding Tab and other keys is still untested under the lock; use the manual test under Troubleshooting.
 
 ## Settings
 
@@ -380,8 +389,8 @@ version, and the Carbon hotkey assumption under Triggers is wrong.
   lists every display; a window is listed under the display that holds its center. Other displays are not tested
   beyond the fake two-screen render.
 - **Secure Event Input:** while another app holds it, the event tap gets no key presses. Option+Tab then runs
-  on the Carbon hotkey fallback described under Triggers, which is designed but not yet verified on a real
-  Mac. If that fallback fails, the menu item and Option+Shift+V still open the switcher, and the Diagnostics
+  on the Carbon hotkey fallback described under Triggers, which was tested once with a test process holding the lock (opening and
+  closing only, with synthetic key presses). If that fallback fails, the menu item and Option+Shift+V still open the switcher, and the Diagnostics
   lines show which path is down.
 - **Option+Backspace swallowed during a hold session:** while a hold session runs, Backspace (close), Shift+Backspace
   (quit app) are taken by the switcher, with or without Option. Option+Backspace therefore does not
