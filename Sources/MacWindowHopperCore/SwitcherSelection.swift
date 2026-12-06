@@ -12,6 +12,9 @@
 // - Backspace and Shift+Backspace close the selected window and quit its app. Up and Down move the selection in a
 //   sticky session. During a hold session the event tap passes them through (SwitcherKey.isVerticalArrow), so
 //   arrows still reach the app underneath until the panel has the keyboard.
+// - Shift+Up and Shift+Down are .moveUp and .moveDown. In the custom order they move the selected window one slot
+//   (ADR 0005). In the other orders the app treats them as previous and next, as before. Plain Up and Down stay
+//   .previous and .next. This file only maps keys; the app decides what each command does.
 
 import Foundation
 
@@ -26,6 +29,10 @@ public enum SwitcherCommand: Equatable, Sendable {
     case closeWindow
     /// Shift+Backspace: quit the selected window's app.
     case quitApp
+    /// Shift+Up: move the selected window one slot up in the custom order (ADR 0005).
+    case moveUp
+    /// Shift+Down: move the selected window one slot down in the custom order (ADR 0005).
+    case moveDown
 }
 
 public struct SwitcherSelection: Equatable, Sendable {
@@ -85,8 +92,8 @@ public enum SwitcherKey {
         case leftArrow: return .previous
         case returnKey, keypadEnter: return .commit
         case escape: return .cancel
-        case upArrow: return .previous
-        case downArrow: return .next
+        case upArrow: return shift ? .moveUp : .previous
+        case downArrow: return shift ? .moveDown : .next
         case backspace: return shift ? .quitApp : .closeWindow
         default: return nil
         }

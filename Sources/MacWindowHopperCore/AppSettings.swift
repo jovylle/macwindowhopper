@@ -24,6 +24,8 @@ public struct AppSettings: Equatable, Codable, Sendable {
         case recentlyUsed
         /// Windows grouped by app; apps ordered by their most recent window, windows inside by recency.
         case byApp
+        /// Rows keep the owner's arrangement (fixed slots, see ADR 0005). Option+Tab still cycles by recency.
+        case custom
     }
 
     public enum HoldModifier: String, Codable, CaseIterable, Sendable {

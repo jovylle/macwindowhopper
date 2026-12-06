@@ -19,6 +19,8 @@
 //   The session stays open. 150 ms later the list is read again with the same settings, the selection keeps its
 //   index (clamped), and the panel is redrawn. Close and quit keys are ignored until that reload has run.
 // - Escape cancels the session. Up and Down move the selection in a sticky session.
+// - Shift+Up and Shift+Down arrive as .moveUp and .moveDown. Until the custom order moves rows they act as Up and
+//   Down (previous and next), so the default behavior is unchanged.
 // - Show settings (copied with the session): Hint letters off means no letters are registered with the hotkey
 //   trigger, holdHint returns false and a letter key does nothing. Other Show settings only change what is drawn
 //   (PanelLayout, HopHintsView).
@@ -210,6 +212,12 @@ final class SwitcherController: HoldInput {
             closeSelected()
         case .quitApp:
             quitSelected()
+        case .moveUp:
+            // Placeholder until the custom order moves rows (ADR 0005). Shift+Up keeps its old meaning: previous.
+            handle(.previous)
+        case .moveDown:
+            // Placeholder until the custom order moves rows (ADR 0005). Shift+Down keeps its old meaning: next.
+            handle(.next)
         }
     }
 
@@ -433,7 +441,7 @@ final class SwitcherController: HoldInput {
         }
         let recent = mru.sorted(found) { $0.candidate.id }
         switch session.order {
-        case .recentlyUsed:
+        case .recentlyUsed, .custom:
             windows = recent
         case .byApp:
             windows = AppGrouping.groupedByApp(recent) { $0.candidate.processID }
