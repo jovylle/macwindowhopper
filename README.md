@@ -183,7 +183,7 @@ applies to the next switcher session. Settings are stored in UserDefaults under 
 | Include full-screen windows | on | Lists full-screen windows. Turn off to drop them. |
 | Screens | This screen | This screen lists the windows of the screen under the pointer. All screens lists the windows of every screen, each under the screen that holds its center. The panel still opens on the pointer's screen. Windows on other Spaces cannot be listed; macOS only shows the windows of each display's current Space. |
 | Excluded apps | none | Apps whose windows are never listed. Add running apps with "Add app..."; remove them with Remove. |
-| Order | Recently used | Recently used keeps the most recent window first. By app groups each app's windows together, apps ordered by their most recent window. |
+| Order | Recently used | Recently used keeps the most recent window first. By app groups each app's windows together, apps ordered by their most recent window. Custom keeps the windows in the slots you set with Shift+Up and Shift+Down in the panel, with new windows at the bottom; Option+Tab still goes by recency. Reset arrangement (shown with Custom) clears the saved slots. |
 | Quick-press delay | 100 ms | How long Hold+Tab waits before the panel shows (0 to 500 ms, steps of 10). |
 | Hold key | Option | Option or Control. It starts and holds the switcher (Hold+Tab, Hold+letter). Option+Shift+V always opens it. |
 | Theme | System | System, Dark or Light. Applies to the switcher panel only. |

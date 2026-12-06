@@ -16,6 +16,8 @@
 //   then change one value each; the look stays selected and the card says "Customized".
 // - The Show section toggles the parts of the panel. Presets never change them, so they do not mark the look Customized.
 //   The glyph and app name toggles are the same settings the look sets, so changing one does mark it Customized.
+// - Order Custom shows "Reset arrangement", which clears the stored custom slots (ArrangementStore). The next session
+//   lists windows from the cleared state. No other setting changes.
 
 import AppKit
 import MacWindowHopperCore
@@ -99,6 +101,8 @@ struct SettingsView: View {
     static let accent = Color(red: 0.95, green: 0.64, blue: 0.23)
 
     @ObservedObject var store: SettingsStore
+    /// The custom order's stored slots. "Reset arrangement" clears them.
+    let arrangement: ArrangementStore
     /// Returns the apps the "Add app..." menu offers, given the excluded bundle IDs.
     let runningApps: (Set<String>) -> [RunningApps.Choice]
 
@@ -148,6 +152,12 @@ struct SettingsView: View {
                 Picker("Order", selection: store.binding(\.order)) {
                     Text("Recently used").tag(AppSettings.WindowOrder.recentlyUsed)
                     Text("By app").tag(AppSettings.WindowOrder.byApp)
+                    Text("Custom").tag(AppSettings.WindowOrder.custom)
+                }
+                if store.settings.order == .custom {
+                    Button("Reset arrangement") {
+                        arrangement.reset()
+                    }
                 }
                 excludedApps
             }

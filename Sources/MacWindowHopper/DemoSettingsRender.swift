@@ -83,7 +83,7 @@ enum DemoSettingsRender {
             .tint(SettingsView.accent)
             .frame(width: SettingsView.width)
         } else {
-            SettingsView(store: store, runningApps: { _ in [] })
+            SettingsView(store: store, arrangement: ArrangementStore(defaults: nil), runningApps: { _ in [] })
         }
     }
 }
