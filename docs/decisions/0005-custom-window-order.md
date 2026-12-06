@@ -28,7 +28,8 @@ window's fixed slot.
   name when there is none. `title` is the window title when the entry was last seen.
 - The app keeps it as JSON under the UserDefaults key `mwh.customArrangement` (`ArrangementStore`, in `Settings.swift`).
   A value that does not decode reads as an empty arrangement. The key is never renamed once shipped.
-- The arrangement is read at the start of a session and written when it changes (a move, or a new window placed).
+- The arrangement is read once, at launch (`ArrangementStore.init`). Sessions use the copy in memory. It is written only
+  when its value changes: a move, a new window placed, or a trim to the cap. Reset clears it.
 
 ### Matching windows to slots
 
@@ -41,7 +42,9 @@ Each listing matches the listed windows (after the window filter) to the stored 
 
 Entries for windows that are not listed right now (closed, minimized and filtered out, another screen) stay in the
 arrangement. Their place is kept, so a window that comes back returns to its old slot. The arrangement keeps at most
-100 entries. When it is full, the oldest entries that are not listed are dropped first.
+100 entries. When it is full, unlisted entries are dropped first, starting at the top of the slot list. Entries have no
+timestamp, so age is not used. Listed entries are dropped from the bottom only when the listed windows alone exceed
+100. Those windows then have no slot.
 
 ### Reordering in the panel
 
@@ -94,6 +97,8 @@ App (no unit tests, checked by hand):
   tracking tabs and titles. It is listed as an open question.
 - A window that is listed only on another screen keeps its slot even when it is out of the current list.
 - Drag works only on the visible page. Keyboard moves work across all rows.
+- A drag onto a row that has no stored slot (only possible when more than 100 windows are listed) does nothing and
+  shows no message.
 - The arrangement is per machine (UserDefaults), not synced.
 - Built code differs from the text above in these details. The decisions are unchanged.
   - Commit timing: in the custom order a row commits on mouse release, not on mouse down, so a drag can start. The other
@@ -101,10 +106,6 @@ App (no unit tests, checked by hand):
   - A drag selects the moved window, as the keyboard move does. A drop commits nothing.
   - A drag in a hold session does not end the session. If Option is released during the drag, the session commits as
     usual, and a drop after that does nothing.
-  - Storage: the arrangement is read once at launch (`ArrangementStore`), not at the start of each session. Sessions
-    use the copy in memory, which is written when it changes.
-  - "Oldest" in the cap means the top of the slot list. The arrangement stores no timestamps, so
-    `WindowArrangement.keptIndexes` drops from the top.
   - A drop uses only the pointer's height. Any x position on the visible page moves the row.
 
 ## Open questions
