@@ -18,6 +18,14 @@
 // - Titles are one line and truncate at the tail. A newline in a title becomes a space.
 // - At most 9 rows show. The visible page follows the selection (ListViewport), and it moves only when the
 //   selection leaves it.
+// - Custom order (allowsReorder, set from session.order == .custom) changes the mouse. A press records the point and
+//   commits only on release, and only if the pointer did not move more than 4 pt (window coordinates). Past 4 pt it is
+//   a drag: release on a visible row moves that row there (HopPanelView.onMove). Release off the visible page, or on
+//   the same row, does nothing. A drag never commits, and the drop itself does not commit either. The drop uses the
+//   pointer's height only. Outside custom order a press commits on mouse down, as before, and a drag does nothing.
+// - A drag in a hold session does not end it: the panel does not take the keyboard, and nothing here calls the
+//   session on mouse down or during the drag. If Option is released during the drag, the session commits as it does
+//   now (SwitcherController.optionReleased), and the drop that follows finds no session and does nothing.
 // - The panel width follows the longest title, from 420 to 460 points (plus room for the screen chip when shown).
 //   Height follows the visible row count and the parts that are drawn (PanelLayout.height).
 // - All screens (more than one screen, and the setting): each row shows a screen-number chip left of its glyph (when
@@ -175,6 +183,8 @@ struct HopPanelContent {
     /// True when the rows come from more than one screen (All screens): the header says so and each row shows its
     /// screen number.
     var showsScreenNumbers = false
+    /// True in the custom order: a row can be dragged to another visible row (HopPanelView.onMove).
+    var allowsReorder = false
 
     /// True when the screen-number chips are drawn: All screens with more than one screen, and the Screen number setting.
     var showsChips: Bool {
@@ -211,7 +221,8 @@ struct HopPanelContent {
         showsAllScreens: Bool,
         needsAccessibility: Bool,
         layout: HopLayout = HopLayout(),
-        notice: String? = nil
+        notice: String? = nil,
+        allowsReorder: Bool = false
     ) -> HopPanelContent {
         // With one screen, All screens looks like This screen: no chips and the usual header.
         let showsScreenNumbers = showsAllScreens && screens.count > 1
@@ -239,7 +250,8 @@ struct HopPanelContent {
             showsAccessibilityHint: needsAccessibility,
             layout: layout,
             notice: notice,
-            showsScreenNumbers: showsScreenNumbers
+            showsScreenNumbers: showsScreenNumbers,
+            allowsReorder: allowsReorder
         )
     }
 }
@@ -248,6 +260,9 @@ struct HopPanelContent {
 final class HopPanelView: NSView {
     /// Called with the window's index when a row is clicked.
     var onRowClick: ((Int) -> Void)?
+    /// Called with (from, to) when a row is dragged to another visible row in the custom order. Never called for a
+    /// drop on the same row or off the visible page.
+    var onMove: ((Int, Int) -> Void)?
 
     private var content = HopPanelContent(
         rows: [],
@@ -359,6 +374,8 @@ final class HopPanelView: NSView {
             row.palette = palette
             row.isSelected = index == content.selectedIndex
             row.onClick = { [weak self] clicked in self?.onRowClick?(clicked) }
+            row.allowsReorder = content.allowsReorder
+            row.onDrop = { [weak self] from, windowPoint in self?.dragEnded(from: from, at: windowPoint) }
             let slot = CGFloat(index - viewportStart)
             row.frame = NSRect(
                 x: panel.minX + HopMetrics.padding,
@@ -370,6 +387,31 @@ final class HopPanelView: NSView {
             rowViews.append(row)
         }
         needsDisplay = true
+    }
+
+    /// The row a drop at `windowPoint` (window coordinates) lands on, or nil when the pointer is off the visible page.
+    private func dropRow(at windowPoint: NSPoint) -> Int? {
+        let point = convert(windowPoint, from: nil)
+        let pitch = content.layout.rowHeight + HopMetrics.rowSpacing
+        let page = rowViews.count
+        guard ReorderDrop.isOnPage(pointY: point.y, firstRowY: listTop, pitch: pitch, visibleCount: page) else {
+            return nil
+        }
+        return ReorderDrop.targetRow(
+            pointY: point.y,
+            firstRowY: listTop,
+            pitch: pitch,
+            firstVisible: viewportStart,
+            visibleCount: page,
+            rowCount: content.rows.count
+        )
+    }
+
+    /// A drag ended: move the row to the visible row under the drop. A drop on the same row, or off the page, does
+    /// nothing. The controller rebuilds the panel, so the row view that reported this drop may be gone afterwards.
+    private func dragEnded(from index: Int, at windowPoint: NSPoint) {
+        guard let target = dropRow(at: windowPoint), target != index else { return }
+        onMove?(index, target)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -489,6 +531,15 @@ final class HopPanelView: NSView {
 final class HopRowView: NSView {
     let index: Int
     var onClick: ((Int) -> Void)?
+    /// Custom order: the row can be dragged. Set by HopPanelView from HopPanelContent.allowsReorder.
+    var allowsReorder = false
+    /// Custom order: a drag ended here. Gets the row's index and the release point in window coordinates.
+    var onDrop: ((Int, NSPoint) -> Void)?
+    /// Custom order: where the press started (window coordinates), or nil when no press is in progress.
+    private var pressPoint: NSPoint?
+    private var isDragging = false
+    /// Movement in points that turns a press into a drag.
+    private static let dragThreshold: CGFloat = 4
     var palette = HopPalette.dark {
         didSet {
             glyph?.palette = palette
@@ -556,7 +607,35 @@ final class HopRowView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        onClick?(index)
+        // Outside the custom order a press commits at once, as it always has.
+        guard allowsReorder else {
+            onClick?(index)
+            return
+        }
+        pressPoint = event.locationInWindow
+        isDragging = false
+    }
+
+    /// Custom order only. Once the pointer is more than `dragThreshold` points from the press, the press is a drag.
+    override func mouseDragged(with event: NSEvent) {
+        guard allowsReorder, let start = pressPoint else { return }
+        let dx = event.locationInWindow.x - start.x
+        let dy = event.locationInWindow.y - start.y
+        if (dx * dx + dy * dy).squareRoot() > Self.dragThreshold {
+            isDragging = true
+        }
+    }
+
+    /// Custom order only. A press without a drag commits the row. A drag ends in onDrop (a move, or nothing).
+    override func mouseUp(with event: NSEvent) {
+        guard allowsReorder, pressPoint != nil else { return }
+        pressPoint = nil
+        if isDragging {
+            isDragging = false
+            onDrop?(index, event.locationInWindow)
+        } else {
+            onClick?(index)
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {

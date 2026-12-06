@@ -371,6 +371,25 @@ The build and unit tests cannot cover this. Run it on the Mac yourself.
 Record the result of each step. If step 1 fails, the Secure Event Input fallback does not work on this macOS
 version, and the Carbon hotkey assumption under Triggers is wrong.
 
+### Manual test: custom order
+
+The build and unit tests cannot cover the panel or the mouse. Set Settings > Windows > Order to Custom, then run these
+on the Mac. Record the result of each step.
+
+1. Drag: press a row, move the pointer a few points, and release on another visible row. The row moves to that slot and
+   stays selected.
+2. Click: press and release on a row without moving. That window comes forward, as before.
+3. Shift+Up and Shift+Down: open the switcher from the menu item (a sticky session), select a window, and press them.
+   The window moves one slot up or down, and the other rows keep their slots.
+4. Option+Tab: hold Option and press Tab. The switcher goes to the previously used window, and each further Tab moves
+   to the next most recent one. The rows stay where they are; only the highlight moves.
+5. New window: open a new window. It appears at the bottom of the list, and the other rows keep their slots.
+6. Relaunch: quit MacWindowHopper, start it again, and open the switcher. The order is the same.
+7. Reset arrangement: click it in Settings > Windows. The next session lists the windows in recency order.
+8. Secure Event Input: turn on Terminal's Shell > Secure Keyboard Entry and focus another app. Hold Option and press
+   Tab: the switcher should appear. Release Option: the selected window should come forward. Then hold Option, drag a
+   row to another slot, and release the mouse: the row should move.
+
 ## Known limits
 
 - **Spaces:** only windows on the current Space are listed (on screen now). Windows on other Spaces are not

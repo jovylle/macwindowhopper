@@ -21,6 +21,9 @@
 // - Escape cancels the session. Up and Down move the selection in a sticky session.
 // - Shift+Up and Shift+Down arrive as .moveUp and .moveDown. In a sticky session with the custom order they move the
 //   selected window one slot (moveSelected, ADR 0005). In every other case they act as Up and Down (previous and next).
+// - Custom order moves (keys and drags) both go through moveRow(from:to:). A drag in the panel never commits: the
+//   press commits only on release without a drag (HopHintsView). A drag in a hold session does not end the session;
+//   if Option is released during the drag, the session commits as usual, and the drop that follows is ignored.
 // - Custom order: the rows follow the stored slots (ArrangementStore), but Option+Tab and Tab walk the cycle (rowCycle),
 //   which is the recency order of the same windows. The selection indexes the cycle, and selectedRow maps it to a row.
 //   Every other order uses an identity cycle, so selectedRow equals the selection index. Hop letters and clicks use rows.
@@ -104,6 +107,7 @@ final class SwitcherController: HoldInput {
         self.arrangement = arrangement
         panel.onCommand = { [weak self] command in self?.handle(command) }
         panel.onRowClick = { [weak self] index in self?.commit(index: index) }
+        panel.onMove = { [weak self] from, to in self?.moveRow(from: from, to: to) }
         panel.onResignKey = { [weak self] in self?.cancelSticky() }
 
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -318,12 +322,18 @@ final class SwitcherController: HoldInput {
     /// Moves the selected window `offset` rows in the custom order (ADR 0005). Recency does not change, so the
     /// selection stays on the moved window. At the top or bottom, or where rows have no slot, nothing moves.
     private func moveSelected(by offset: Int) {
-        guard let placement = customPlacement, let target = selectedWindow else { return }
-        let moved = placement.arrangement.moving(
-            from: selectedRow,
-            to: selectedRow + offset,
-            rowSlots: placement.rowSlots
-        )
+        moveRow(from: selectedRow, to: selectedRow + offset)
+    }
+
+    /// Moves the window in row `from` to row `to` in the custom order (ADR 0005). Used by Shift+Up/Down (moveSelected)
+    /// and by a drag in the panel (HopPanelView.onMove), so both change the stored slots the same way. Only a visible
+    /// session moves rows; an idle or pending session, or any other order, does nothing. The selection stays on the
+    /// moved window. Recency does not change.
+    private func moveRow(from: Int, to: Int) {
+        guard phase == .sticky || phase == .holding, session.order == .custom else { return }
+        guard let placement = customPlacement, windows.indices.contains(from) else { return }
+        let target = windows[from]
+        let moved = placement.arrangement.moving(from: from, to: to, rowSlots: placement.rowSlots)
         guard moved != placement.arrangement else { return }
         arrangement.save(moved)
         layoutCustomRows()
@@ -397,7 +407,8 @@ final class SwitcherController: HoldInput {
             showsAllScreens: session.screenScope == .allScreens,
             needsAccessibility: needsAccessibility,
             layout: HopLayout(settings: session),
-            notice: notice
+            notice: notice,
+            allowsReorder: session.order == .custom
         )
         panel.appearance = session.theme.panelAppearance
         panel.present(content, on: screen, takeKeyboard: takeKeyboard)

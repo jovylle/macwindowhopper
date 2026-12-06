@@ -1,5 +1,9 @@
 # 0005. Custom window order: fixed slots, recency for Option+Tab
 
+## Status
+
+Accepted with the PR that adds the custom window order (branch `feat/custom-window-order`, into `develop`).
+
 ## Context
 
 The owner wants to arrange the windows in the switcher by hand and keep that layout. Recency order (MRUOrdering) moves
@@ -91,6 +95,17 @@ App (no unit tests, checked by hand):
 - A window that is listed only on another screen keeps its slot even when it is out of the current list.
 - Drag works only on the visible page. Keyboard moves work across all rows.
 - The arrangement is per machine (UserDefaults), not synced.
+- Built code differs from the text above in these details. The decisions are unchanged.
+  - Commit timing: in the custom order a row commits on mouse release, not on mouse down, so a drag can start. The other
+    orders still commit on mouse down.
+  - A drag selects the moved window, as the keyboard move does. A drop commits nothing.
+  - A drag in a hold session does not end the session. If Option is released during the drag, the session commits as
+    usual, and a drop after that does nothing.
+  - Storage: the arrangement is read once at launch (`ArrangementStore`), not at the start of each session. Sessions
+    use the copy in memory, which is written when it changes.
+  - "Oldest" in the cap means the top of the slot list. The arrangement stores no timestamps, so
+    `WindowArrangement.keptIndexes` drops from the top.
+  - A drop uses only the pointer's height. Any x position on the visible page moves the row.
 
 ## Open questions
 

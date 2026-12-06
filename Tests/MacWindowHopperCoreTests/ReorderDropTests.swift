@@ -71,6 +71,26 @@ struct ReorderDropTests {
         #expect(Self.target(.infinity) == nil)
     }
 
+    @Test func isOnPageIsTrueOnlyInsideTheVisibleRows() {
+        // Page of 5 rows from y = 100, pitch 44: the page runs from 100 up to 320.
+        func onPage(_ y: CGFloat, visible: Int = 5, pitch: CGFloat = 44) -> Bool {
+            ReorderDrop.isOnPage(pointY: y, firstRowY: 100, pitch: pitch, visibleCount: visible)
+        }
+        #expect(onPage(100))
+        #expect(onPage(319.9))
+        #expect(!onPage(99.9))
+        #expect(!onPage(320))
+        #expect(!onPage(900))
+        #expect(!onPage(-1000))
+    }
+
+    @Test func isOnPageIsFalseForNoRowsZeroPitchOrNaN() {
+        #expect(!ReorderDrop.isOnPage(pointY: 120, firstRowY: 100, pitch: 44, visibleCount: 0))
+        #expect(!ReorderDrop.isOnPage(pointY: 120, firstRowY: 100, pitch: 0, visibleCount: 3))
+        #expect(!ReorderDrop.isOnPage(pointY: .nan, firstRowY: 100, pitch: 44, visibleCount: 3))
+        #expect(!ReorderDrop.isOnPage(pointY: 120, firstRowY: .infinity, pitch: 44, visibleCount: 3))
+    }
+
     @Test func pageOfNineRowsUsesEveryRow() {
         for row in 0..<9 {
             #expect(Self.target(100 + CGFloat(row) * 44 + 1, firstVisible: 0, visible: 9, rows: 9) == row)

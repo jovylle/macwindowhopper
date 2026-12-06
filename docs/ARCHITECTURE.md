@@ -31,9 +31,16 @@ trigger  ->  controller  ->  provider  ->  filter  ->  panel  ->  raiser
 4. **Filter.** `WindowFilter` (Core) decides which windows are listed, and gives the first reason for each one that is
    dropped. The same function produces the list and the `--list --all` reasons, so they cannot disagree.
 5. **Order and selection.** `MRUOrdering`, `AppGrouping`, `HintAssigner`, `SwitcherSelection` and `ListViewport` (all
-   Core) order the list, assign hint letters, move the selection and keep it in view.
+   Core) order the list, assign hint letters, move the selection and keep it in view. The custom order (ADR 0005)
+   keeps each window in a fixed slot. `WindowArrangement` (Core) matches the listed windows to the stored slots, places
+   new windows at the bottom and moves a row to another slot. `ArrangedCycle` (Core) turns the recency order into the
+   Option+Tab cycle, as row indexes, so Option+Tab goes by recency while the rows stay put. `ArrangementStore`
+   (UserDefaults) keeps the slots.
 6. **Panel.** `SwitcherPanel` is a borderless, non-activating floating panel on one screen. `HopHintsView` draws the
-   Hop Hints rows. `WindowGlyph` (Core) gives the geometry of the position glyph.
+   Hop Hints rows. In the custom order a row can be dragged to another visible row: `HopRowView` tracks the press and
+   the drag, `HopPanelView` turns the release into a row with `ReorderDrop` (Core), and `SwitcherController.moveRow`
+   changes the slots the same way Shift+Up and Shift+Down do. `WindowGlyph` (Core) gives the geometry of the position
+   glyph.
 7. **Raiser.** `WindowRaiser` sets `AXFrontmost` on the app, un-minimizes the window if needed, raises it with
    `AXRaise`, and activates the app. The order matters, and it is commented in the file.
 
