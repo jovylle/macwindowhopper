@@ -80,4 +80,28 @@ struct SwitcherSelectionTests {
         #expect(!SwitcherKey.isVerticalArrow(123))
         #expect(!SwitcherKey.isVerticalArrow(51))
     }
+
+    @Test func shiftUpAndShiftDownMoveTheSelectedWindow() {
+        #expect(SwitcherKey.command(keyCode: 126, shift: true) == .moveUp)
+        #expect(SwitcherKey.command(keyCode: 125, shift: true) == .moveDown)
+    }
+
+    @Test func plainUpAndDownStillMapToPreviousAndNext() {
+        #expect(SwitcherKey.command(keyCode: 126, shift: false) == .previous)
+        #expect(SwitcherKey.command(keyCode: 125, shift: false) == .next)
+    }
+
+    @Test func shiftOnOtherKeysDoesNotChangeTheirCommand() {
+        #expect(SwitcherKey.command(keyCode: 123, shift: true) == .previous)
+        #expect(SwitcherKey.command(keyCode: 124, shift: true) == .next)
+        #expect(SwitcherKey.command(keyCode: 36, shift: true) == .commit)
+        #expect(SwitcherKey.command(keyCode: 53, shift: true) == .cancel)
+        #expect(SwitcherKey.command(keyCode: 50, shift: true) == .previous)
+        #expect(SwitcherKey.command(keyCode: 48, shift: true) == .previous)
+    }
+
+    @Test func moveCommandsAreDistinctFromTheSelectionCommands() {
+        #expect(SwitcherCommand.moveUp != .previous)
+        #expect(SwitcherCommand.moveDown != .next)
+    }
 }

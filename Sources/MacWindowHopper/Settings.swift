@@ -12,6 +12,9 @@
 //   real status into the store when it opens, so a change made in System Settings is picked up.
 // - A stored value of the wrong type reads as its default. Typed accessors do the check, so no cast can crash.
 // - The store takes nil for "no storage" (the render demo uses it), so the demo never reads the real preferences.
+// - ArrangementStore holds the custom window order (ADR 0005). It is not in AppSettings: it is state. It reads once
+//   at launch and writes only when the arrangement changes. A stored value that does not decode is an empty order.
+// - Both stores are main thread only.
 
 import AppKit
 import Carbon
@@ -45,6 +48,8 @@ enum SettingsKey {
     static let showKeyHints = "mwh.showKeyHints"
     /// The email the "Report a problem" form remembers (ReportModel.swift). It is not a setting.
     static let reportEmail = "mwh.reportEmail"
+    /// The custom window order's slots (ArrangementStore). State, not a setting: it is not part of AppSettings.
+    static let customArrangement = "mwh.customArrangement"
 }
 
 final class SettingsStore: ObservableObject {
@@ -133,6 +138,39 @@ final class SettingsStore: ObservableObject {
     where T.RawValue == String {
         guard let raw = defaults.string(forKey: key) else { return nil }
         return T(rawValue: raw)
+    }
+}
+
+/// The custom window order's stored slots (ADR 0005). It is state, not a setting, so it sits apart from SettingsStore.
+/// The switcher reads it when a session lists windows, and writes it when the order changes.
+final class ArrangementStore {
+    /// The slots right now. A stored value that does not decode reads as an empty arrangement.
+    private(set) var current: WindowArrangement
+    private let defaults: UserDefaults?
+
+    /// `defaults` nil means no storage: the store holds an empty arrangement and never writes.
+    init(defaults: UserDefaults?) {
+        self.defaults = defaults
+        self.current = defaults.map(ArrangementStore.read) ?? WindowArrangement()
+    }
+
+    /// Makes `arrangement` the current one and writes it to UserDefaults, only when it differs.
+    func save(_ arrangement: WindowArrangement) {
+        guard arrangement != current else { return }
+        current = arrangement
+        guard let defaults, let data = try? JSONEncoder().encode(arrangement) else { return }
+        defaults.set(data, forKey: SettingsKey.customArrangement)
+    }
+
+    /// Clears every stored slot. The next session lists windows in the order they arrive.
+    func reset() {
+        current = WindowArrangement()
+        defaults?.removeObject(forKey: SettingsKey.customArrangement)
+    }
+
+    private static func read(_ defaults: UserDefaults) -> WindowArrangement {
+        guard let data = defaults.data(forKey: SettingsKey.customArrangement) else { return WindowArrangement() }
+        return (try? JSONDecoder().decode(WindowArrangement.self, from: data)) ?? WindowArrangement()
     }
 }
 

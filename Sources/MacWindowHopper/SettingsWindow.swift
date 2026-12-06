@@ -15,10 +15,12 @@ import SwiftUI
 
 final class SettingsWindowController {
     private let store: SettingsStore
+    private let arrangement: ArrangementStore
     private var window: NSWindow?
 
-    init(store: SettingsStore) {
+    init(store: SettingsStore, arrangement: ArrangementStore) {
         self.store = store
+        self.arrangement = arrangement
     }
 
     /// Shows the window, creating it the first time, and brings it to the front.
@@ -35,7 +37,7 @@ final class SettingsWindowController {
     }
 
     private func makeWindow() -> NSWindow {
-        let view = SettingsView(store: store) { RunningApps.choices(excluding: $0) }
+        let view = SettingsView(store: store, arrangement: arrangement) { RunningApps.choices(excluding: $0) }
         let hosting = NSHostingView(rootView: view)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: SettingsView.width, height: 600),

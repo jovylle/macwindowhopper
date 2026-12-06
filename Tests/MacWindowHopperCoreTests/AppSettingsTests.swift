@@ -100,6 +100,7 @@ struct AppSettingsTests {
         // These strings are stored in UserDefaults and must not change.
         #expect(AppSettings.WindowOrder.recentlyUsed.rawValue == "recentlyUsed")
         #expect(AppSettings.WindowOrder.byApp.rawValue == "byApp")
+        #expect(AppSettings.WindowOrder.custom.rawValue == "custom")
         #expect(AppSettings.HoldModifier.option.rawValue == "option")
         #expect(AppSettings.HoldModifier.control.rawValue == "control")
         #expect(AppSettings.Theme.system.rawValue == "system")
@@ -130,6 +131,27 @@ struct AppSettingsTests {
         #expect(settings.theme == .system)
         #expect(settings.order == .recentlyUsed)
         #expect(settings.holdModifier == .option)
+    }
+
+    @Test func customOrderDecodesFromItsRawValue() throws {
+        #expect(try Self.decode(#"{"order": "custom"}"#).order == .custom)
+        #expect(try Self.decode(#"{"order": "byApp"}"#).order == .byApp)
+    }
+
+    @Test func customOrderIsNotTheDefault() {
+        #expect(AppSettings.defaults.order == .recentlyUsed)
+        #expect(AppSettings(order: .custom).order != AppSettings.defaults.order)
+        #expect(AppSettings.WindowOrder.allCases.contains(.custom))
+    }
+
+    @Test func customOrderRoundTripsWithTheOtherFields() throws {
+        let settings = AppSettings(includeHidden: true, order: .custom, holdModifier: .control)
+        let data = try JSONEncoder().encode(settings)
+        #expect(try JSONDecoder().decode(AppSettings.self, from: data) == settings)
+    }
+
+    @Test func customOrderDoesNotChangeTheFilter() {
+        #expect(AppSettings(order: .custom).filterOptions == AppSettings.defaults.filterOptions)
     }
 
     @Test func wrongTypeFallsBackToTheDefault() throws {

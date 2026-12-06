@@ -19,6 +19,14 @@
 //   The session stays open. 150 ms later the list is read again with the same settings, the selection keeps its
 //   index (clamped), and the panel is redrawn. Close and quit keys are ignored until that reload has run.
 // - Escape cancels the session. Up and Down move the selection in a sticky session.
+// - Shift+Up and Shift+Down arrive as .moveUp and .moveDown. In a sticky session with the custom order they move the
+//   selected window one slot (moveSelected, ADR 0005). In every other case they act as Up and Down (previous and next).
+// - Custom order moves (keys and drags) both go through moveRow(from:to:). A drag in the panel never commits: the
+//   press commits only on release without a drag (HopHintsView). A drag in a hold session does not end the session;
+//   if Option is released during the drag, the session commits as usual, and the drop that follows is ignored.
+// - Custom order: the rows follow the stored slots (ArrangementStore), but Option+Tab and Tab walk the cycle (rowCycle),
+//   which is the recency order of the same windows. The selection indexes the cycle, and selectedRow maps it to a row.
+//   Every other order uses an identity cycle, so selectedRow equals the selection index. Hop letters and clicks use rows.
 // - Show settings (copied with the session): Hint letters off means no letters are registered with the hotkey
 //   trigger, holdHint returns false and a letter key does nothing. Other Show settings only change what is drawn
 //   (PanelLayout, HopHintsView).
@@ -52,13 +60,22 @@ final class SwitcherController: HoldInput {
     }
 
     private let settings: SettingsStore
+    /// The custom order's stored slots. Read when a session lists windows; written when the order changes.
+    private let arrangement: ArrangementStore
     /// Read only: holdTab does nothing while a Diagnostics shortcut check runs (TriggerStats.isChecking).
     private let checks: TriggerStats
     /// The settings copied at the start of the current session (or the defaults while idle).
     private var session = AppSettings.defaults
     private var phase: Phase = .idle
-    /// The windows the panel shows, in list order (recency or by app), and the keys act on.
+    /// The windows the panel shows, in row order (slot order in custom, otherwise the recency or by-app order).
     private var windows: [SwitchableWindow] = []
+    /// The row indexes in the order Option+Tab visits them. Identity for every order except custom (ArrangedCycle).
+    private var rowCycle: [Int] = []
+    /// The listed windows in recency order, before any custom slot order is applied. Used to rebuild the custom rows.
+    private var recentWindows: [SwitchableWindow] = []
+    /// The custom order's placement for the current listing (rows, their slots, the stored arrangement). nil otherwise.
+    private var customPlacement: WindowArrangement.Placement?
+    /// The selection indexes rowCycle, not the rows. selectedRow is the row it points at.
     private var selection = SwitcherSelection(count: 0)
     private var message: String?
     /// A footer notice (for example "This window cannot be closed"), shown until noticeTimer fires.
@@ -84,11 +101,13 @@ final class SwitcherController: HoldInput {
     /// false and no letters when it ends, so the hotkey trigger can register the keys the session needs.
     var onHoldSessionChanged: ((Bool, [Character]) -> Void)?
 
-    init(settings: SettingsStore, checks: TriggerStats) {
+    init(settings: SettingsStore, checks: TriggerStats, arrangement: ArrangementStore) {
         self.settings = settings
         self.checks = checks
+        self.arrangement = arrangement
         panel.onCommand = { [weak self] command in self?.handle(command) }
         panel.onRowClick = { [weak self] index in self?.commit(index: index) }
+        panel.onMove = { [weak self] from, to in self?.moveRow(from: from, to: to) }
         panel.onResignKey = { [weak self] in self?.cancelSticky() }
 
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -163,7 +182,7 @@ final class SwitcherController: HoldInput {
     func optionReleased() {
         switch phase {
         case .pending, .holding:
-            commit(index: selection.index)
+            commit(index: selectedRow)
         case .idle, .sticky:
             break
         }
@@ -192,10 +211,10 @@ final class SwitcherController: HoldInput {
             if case .pending = phase {
                 showHolding()
             } else {
-                panel.select(selection.index)
+                panel.select(selectedRow)
             }
         case .commit:
-            commit(index: selection.index)
+            commit(index: selectedRow)
         case .cancel:
             endSession()
         case .hop(let letter):
@@ -210,6 +229,20 @@ final class SwitcherController: HoldInput {
             closeSelected()
         case .quitApp:
             quitSelected()
+        case .moveUp:
+            // Shift+Up moves the selected window up in a sticky custom session (ADR 0005). Elsewhere it is previous.
+            if phase == .sticky, session.order == .custom {
+                moveSelected(by: -1)
+            } else {
+                handle(.previous)
+            }
+        case .moveDown:
+            // Shift+Down moves the selected window down in a sticky custom session (ADR 0005). Elsewhere it is next.
+            if phase == .sticky, session.order == .custom {
+                moveSelected(by: 1)
+            } else {
+                handle(.next)
+            }
         }
     }
 
@@ -243,12 +276,17 @@ final class SwitcherController: HoldInput {
 
     /// Rebuilds the list with the same settings, on the screen the panel is already on. The selection
     /// keeps its index, clamped to the rows that remain. With no rows left, the panel shows its message.
+    /// In the custom order the selection follows the selected window when it is still listed.
     private func reloadAfterAction() {
         reloadPending = false
         guard phase != .idle else { return }
         let index = selection.index
+        let keptID = session.order == .custom ? selectedWindow?.candidate.id : nil
         load(on: listingScreen)
         selection = SwitcherSelection(count: windows.count, index: index)
+        if let keptID, let position = cyclePosition(ofWindow: keptID) {
+            selection = SwitcherSelection(count: windows.count, index: position)
+        }
         presentPanel()
     }
 
@@ -267,8 +305,59 @@ final class SwitcherController: HoldInput {
         presentPanel()
     }
 
+    private var selectedRow: Int {
+        rowCycle.indices.contains(selection.index) ? rowCycle[selection.index] : 0
+    }
+
     private var selectedWindow: SwitchableWindow? {
-        windows.indices.contains(selection.index) ? windows[selection.index] : nil
+        windows.indices.contains(selectedRow) ? windows[selectedRow] : nil
+    }
+
+    /// The cycle position of the window with `id`, or nil when it is not listed.
+    private func cyclePosition(ofWindow id: UInt32) -> Int? {
+        guard let row = windows.firstIndex(where: { $0.candidate.id == id }) else { return nil }
+        return rowCycle.firstIndex(of: row)
+    }
+
+    /// Moves the selected window `offset` rows in the custom order (ADR 0005). Recency does not change, so the
+    /// selection stays on the moved window. At the top or bottom, or where rows have no slot, nothing moves.
+    private func moveSelected(by offset: Int) {
+        moveRow(from: selectedRow, to: selectedRow + offset)
+    }
+
+    /// Moves the window in row `from` to row `to` in the custom order (ADR 0005). Used by Shift+Up/Down (moveSelected)
+    /// and by a drag in the panel (HopPanelView.onMove), so both change the stored slots the same way. Only a visible
+    /// session moves rows; an idle or pending session, or any other order, does nothing. The selection stays on the
+    /// moved window. Recency does not change.
+    private func moveRow(from: Int, to: Int) {
+        guard phase == .sticky || phase == .holding, session.order == .custom else { return }
+        guard let placement = customPlacement, windows.indices.contains(from) else { return }
+        let target = windows[from]
+        let moved = placement.arrangement.moving(from: from, to: to, rowSlots: placement.rowSlots)
+        guard moved != placement.arrangement else { return }
+        arrangement.save(moved)
+        layoutCustomRows()
+        if let position = cyclePosition(ofWindow: target.candidate.id) {
+            selection = SwitcherSelection(count: windows.count, index: position)
+        }
+        presentPanel()
+    }
+
+    /// Places the listed windows (recentWindows) into the stored slots. The rows follow the slots, new windows go to the
+    /// bottom, and the cycle is the recency order of the same windows. The arrangement is saved when matching changed it.
+    private func layoutCustomRows() {
+        // The raw window title, not the one-line form the row shows, so one window always matches the same entry.
+        let entries = recentWindows.map { window in
+            WindowArrangement.ArrangementEntry(app: window.candidate.bundleID ?? window.appName, title: window.candidate.title)
+        }
+        let placement = arrangement.current.placing(entries)
+        arrangement.save(placement.arrangement)
+        customPlacement = placement
+        windows = placement.displayOrder.compactMap { recentWindows.indices.contains($0) ? recentWindows[$0] : nil }
+        rowCycle = ArrangedCycle.rowOrder(
+            recencyIDs: recentWindows.map { $0.candidate.id },
+            rowIDs: windows.map { $0.candidate.id }
+        )
     }
 
     // MARK: Session state changes
@@ -311,14 +400,15 @@ final class SwitcherController: HoldInput {
         guard let screen = listingScreen else { return }
         let content = HopPanelContent.make(
             windows: windows,
-            selectedIndex: selection.index,
+            selectedIndex: selectedRow,
             message: message,
             screen: screen,
             screens: listingScreens,
             showsAllScreens: session.screenScope == .allScreens,
             needsAccessibility: needsAccessibility,
             layout: HopLayout(settings: session),
-            notice: notice
+            notice: notice,
+            allowsReorder: session.order == .custom
         )
         panel.appearance = session.theme.panelAppearance
         panel.present(content, on: screen, takeKeyboard: takeKeyboard)
@@ -345,6 +435,9 @@ final class SwitcherController: HoldInput {
         phase = .idle
         panel.dismiss()
         windows = []
+        rowCycle = []
+        recentWindows = []
+        customPlacement = nil
         message = nil
         notice = nil
         noticeTimer?.invalidate()
@@ -386,6 +479,8 @@ final class SwitcherController: HoldInput {
     /// All screens), and sorts them by MRU (or by app, when the session's order says so). `fixedScreen` keeps a reload
     /// on the screen already shown.
     private func load(on fixedScreen: NSScreen? = nil) {
+        rowCycle = []
+        customPlacement = nil
         let snapshot = WindowProvider.snapshot()
         // An empty snapshot means Accessibility is off or the read failed; keep the recency list in that case.
         if !snapshot.isEmpty {
@@ -432,11 +527,18 @@ final class SwitcherController: HoldInput {
             return window
         }
         let recent = mru.sorted(found) { $0.candidate.id }
+        recentWindows = recent
         switch session.order {
         case .recentlyUsed:
             windows = recent
         case .byApp:
             windows = AppGrouping.groupedByApp(recent) { $0.candidate.processID }
+        case .custom:
+            layoutCustomRows()
+        }
+        // Every order except custom visits the rows in their listed order, so the cycle is the identity.
+        if session.order != .custom {
+            rowCycle = windows.indices.map { $0 }
         }
         message = windows.isEmpty ? "No windows on this screen" : nil
     }
