@@ -1,18 +1,20 @@
 // DemoSettingsRender.swift
-// `MacWindowHopper --render-demo-settings <output.png> [--dark|--light] [--section look]` draws the Settings form with
-// the default values into a PNG at 2x, for design review. With `--section look` only the Look section is drawn (the
-// preset cards and the Customize disclosure). It reads no preferences, no running apps and no screen; it shows no
-// window. main.swift runs it before NSApplication starts.
+// `MacWindowHopper --render-demo-settings <output.png> [--dark|--light] [--section look]` draws the Settings tabs with
+// the default values into a PNG at 2x, for design review. Without a flag it draws the first tab (Look), which is the
+// tab the window opens on. With `--section look` only the Look section is drawn (the preset cards and the Customize
+// disclosure). It reads no preferences, no running apps and no screen; it shows no window. main.swift runs it before
+// NSApplication starts.
 //
 // Gotchas:
 // - The store is made with no storage (SettingsStore(defaults: nil)), so the defaults are shown even when the
 //   real app has other values saved.
 // - The running-apps list is empty, so the "Add app..." menu shows nothing from this machine.
+// - The full view draws one tab only (a TabView draws its selected tab). The other tabs are not in the PNG.
 // - The view is hosted in a plain NSHostingView with no window. Its pixels come from cacheDisplay at 2x
 //   (DemoRender.scaledBitmap), the same way the panel demo works.
 // - Without a flag the dark appearance is used.
 // - --section takes only "look". Any other value prints the usage and exits 2.
-// - The Look section is drawn inside its own Form with the same grouped style and tint, so it matches the full form.
+// - The Look section is drawn inside its own Form with the same grouped style and tint, so it matches the Look tab.
 
 import AppKit
 import SwiftUI
