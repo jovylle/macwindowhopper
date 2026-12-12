@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-12
 
+- Card view: the switcher shows windows as a grid of cards, each with a large icon, the title and the app name. It is
+  the default. Settings > Look > View switches back to the list. Arrow keys move between cards as drawn.
+- Custom window order: drag windows in the switcher to arrange them, and the order is remembered.
+- Settings is split into tabs (Look, Show, Windows, General, About) so every control fits on screen.
 - Removed the search feature (`/`, Option+Tab search mode, `--render-demo --search`).
 - Removed the Esc cancel hint from the footer. Escape still cancels.
 - Show settings: switch off the header, the hint letters (which also disables jump-by-letter), the app icon, the app
