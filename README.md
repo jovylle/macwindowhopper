@@ -9,10 +9,18 @@ Hold Option and press Tab to hop between the windows on the screen under your po
 - [Full-quality video with sound (MP4, 32 s)](https://github.com/jovylle/macwindowhopper/releases/download/v0.1.0/MacWindowHopper-demo.mp4)
 - [Website](https://jovylle.github.io/macwindowhopper/)
 
-The demo video uses invented windows only.
+The 0.1.0 demo video uses invented windows only.
+
+### What's new in 0.2.0
+
+[![HOP, a macOS window switcher: the card view, with Option and Tab held](assets/demo/hop-020-poster.png)](https://github.com/jovylle/macwindowhopper/releases/download/v0.2.0/MacWindowHopper-0.2.0-demo.mp4)
+
+[Watch the 0.2.0 demo (MP4, 30 s, no sound)](https://github.com/jovylle/macwindowhopper/releases/download/v0.2.0/MacWindowHopper-0.2.0-demo.mp4):
+the card view, arrow keys, letter hops, drag to reorder, Cards or List, and the six looks. It is made from captures of
+the real app with ordinary windows open.
 
 MacWindowHopper is a macOS menu bar app (no Dock icon, no dependencies) that lists the windows on the current screen,
-lets you pick one, and raises it when you release Option. Status: version 0.1.0, the first public release.
+lets you pick one, and raises it when you release Option. Status: version 0.2.0.
 See [CHANGELOG.md](CHANGELOG.md).
 
 ![Hop Hints panel in dark appearance](assets/screenshots/hop-hints-dark.png)
