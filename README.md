@@ -192,7 +192,7 @@ applies to the next switcher session. Settings are stored in UserDefaults under 
 | Include full-screen windows | on | Lists full-screen windows. Turn off to drop them. |
 | Screens | This screen | This screen lists the windows of the screen under the pointer. All screens lists the windows of every screen, each under the screen that holds its center. The panel still opens on the pointer's screen. Windows on other Spaces cannot be listed; macOS only shows the windows of each display's current Space. |
 | Excluded apps | none | Apps whose windows are never listed. Add running apps with "Add app..."; remove them with Remove. |
-| Order | Recently used | Recently used keeps the most recent window first. By app groups each app's windows together, apps ordered by their most recent window. |
+| Order | Recently used | Recently used keeps the most recent window first. By app groups each app's windows together, apps ordered by their most recent window. Custom keeps the windows in the slots you set with Shift+Up and Shift+Down in the panel, with new windows at the bottom; Option+Tab still goes by recency. Reset arrangement (shown with Custom) clears the saved slots. |
 | Quick-press delay | 100 ms | How long Hold+Tab waits before the panel shows (0 to 500 ms, steps of 10). |
 | Hold key | Option | Option or Control. It starts and holds the switcher (Hold+Tab, Hold+letter). Option+Shift+V always opens it. |
 | Theme | System | System, Dark or Light. Applies to the switcher panel only. |
@@ -380,6 +380,37 @@ The build and unit tests cannot cover this. Run it on the Mac yourself.
 Record the result of each step. If step 1 fails, the Secure Event Input fallback does not work on this macOS
 version, and the Carbon hotkey assumption under Triggers is wrong.
 
+### Manual test: card view
+
+The card grid is the default view (Settings > Look > View: Cards or List). On the Mac:
+
+1. Open the switcher. Windows show as cards: icon, title, app name, hint letter top-left, position glyph top-right.
+2. Arrow keys (sticky session, from the menu item) move to the neighbouring card, wrapping at the edges. Tab still
+   goes by recency.
+3. Hold Option, press Tab, then Up or Down: the selection moves a grid row and the keys do not reach the app below.
+4. With more than 12 windows the grid shows 3 rows and scrolls with the selection.
+5. With Order = Custom: drag a card onto another card, or press Shift+Arrow, and the window moves to that slot.
+6. Switch View to List: the original rows come back.
+
+### Manual test: custom order
+
+The build and unit tests cannot cover the panel or the mouse. Set Settings > Windows > Order to Custom, then run these
+on the Mac. Record the result of each step.
+
+1. Drag: press a row, move the pointer a few points, and release on another visible row. The row moves to that slot and
+   stays selected.
+2. Click: press and release on a row without moving. That window comes forward, as before.
+3. Shift+Up and Shift+Down: open the switcher from the menu item (a sticky session), select a window, and press them.
+   The window moves one slot up or down, and the other rows keep their slots.
+4. Option+Tab: hold Option and press Tab. The switcher goes to the previously used window, and each further Tab moves
+   to the next most recent one. The rows stay where they are; only the highlight moves.
+5. New window: open a new window. It appears at the bottom of the list, and the other rows keep their slots.
+6. Relaunch: quit MacWindowHopper, start it again, and open the switcher. The order is the same.
+7. Reset arrangement: click it in Settings > Windows. The next session lists the windows in recency order.
+8. Secure Event Input: turn on Terminal's Shell > Secure Keyboard Entry and focus another app. Hold Option and press
+   Tab: the switcher should appear. Release Option: the selected window should come forward. Then hold Option, drag a
+   row to another slot, and release the mouse: the row should move.
+
 ## Known limits
 
 - **Spaces:** only windows on the current Space are listed (on screen now). Windows on other Spaces are not
@@ -416,13 +447,13 @@ exits. It shows no UI and changes nothing. Run it from the build output:
 
 Each line names its window's screen (`screen 1`, `screen 2`, ...; `screen none` when the window is on no screen).
 
-`MacWindowHopper --render-demo <output.png> [--dark|--light] [--screens all|current] [--short-titles] [--preset <name>] [--hide <parts>] [--selected <n>] [--rows <n>]`
+`MacWindowHopper --render-demo <output.png> [--dark|--light] [--screens all|current] [--short-titles] [--preset <name>] [--hide <parts>] [--selected <n>] [--rows <n>] [--view cards|list]`
 draws the Hop Hints panel with fake windows into a 2x PNG, so the design can be reviewed without a real desktop. It reads
 no windows and takes no screenshot. `--screens all` draws rows from two fake screens with their screen chips. `--short-titles`
 draws three short titles, so the panel is at its 420 pt minimum width (use it to check the footer fits).
 `--hide` switches parts off, the same parts as the Show settings: a comma list of `header`, `hints`, `icon`, `appname`,
 `glyph`, `chip` and `footer`. The title is always drawn. For example `--render-demo out.png --hide header,hints,icon,appname,glyph,chip,footer`
-draws the title only.
+draws the title only. `--view cards` draws the card grid; without it the list is drawn.
 `--selected <n>` puts the selection on row n (0-based; the default is 1, as before). `--rows <n>` draws the first n fake
 rows (the default is every row: 8 on one screen, 7 with `--screens all`). Both are clamped rather than refused: the
 selection stays on a drawn row, and `--rows` stays between 1 and 8. A value that is not a whole number prints the usage and exits 2.

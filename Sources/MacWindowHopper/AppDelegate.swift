@@ -31,9 +31,10 @@ import MacWindowHopperCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = SettingsStore(defaults: .standard)
+    private let arrangement = ArrangementStore(defaults: .standard)
     private let triggerStats = TriggerStats()
-    private lazy var controller = SwitcherController(settings: settings, checks: triggerStats)
-    private lazy var settingsWindow = SettingsWindowController(store: settings)
+    private lazy var controller = SwitcherController(settings: settings, checks: triggerStats, arrangement: arrangement)
+    private lazy var settingsWindow = SettingsWindowController(store: settings, arrangement: arrangement)
     private lazy var diagnosticsWindow = DiagnosticsWindowController(
         stats: triggerStats,
         snapshot: { [weak self] in self?.diagnosticsSnapshot() ?? DiagnosticsSnapshot() },

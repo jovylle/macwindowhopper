@@ -1,6 +1,6 @@
 // DemoRender.swift
 // `MacWindowHopper --render-demo <output.png> [--dark|--light] [--screens all|current] [--short-titles]
-// [--preset <name>] [--hide <parts>] [--selected <n>] [--rows <n>]` draws the Hop Hints panel with fixed fake windows
+// [--preset <name>] [--hide <parts>] [--selected <n>] [--rows <n>] [--view cards|list]` draws the Hop Hints panel with fixed fake windows
 // into a PNG at 2x, so the design can be reviewed without a real desktop. It reads no windows, takes no screenshot and
 // shows no UI. main.swift runs it before NSApplication starts. --screens all draws rows from two fake screens (the second
 // one left of the primary, with negative x) with screen chips. --short-titles draws three short titles, so the panel sits
@@ -9,6 +9,7 @@
 // header, hints (hint letters), icon, appname, glyph, chip and footer (key hints). The title is always drawn.
 // --selected <n> moves the selection to row n (0-based; the default is 1, as before). --rows <n> draws the first n fake
 // rows (the default is every row). Both are for the demo video frames (scripts/export-demo-frames.sh).
+// --view cards draws the card grid (HopCardView); without it the list is drawn, so the default render and its hash do not change.
 //
 // Gotchas:
 // - The rows use fake titles and placeholder icon squares. Nothing here calls Accessibility or touches an app.
@@ -21,6 +22,7 @@
 //   gives a bitmap of another size, an explicit 2x bitmap is used instead.
 // - Without a flag the dark palette is used.
 // - The Settings form has its own render (DemoSettingsRender.swift). It reuses scaledBitmap from here.
+// - --view with a value that is not cards or list prints the usage and exits 2. --view needs a value.
 // - --preset with a name that is not a look prints the usage and exits 2. Without it the hop look is drawn, so the
 //   default render does not change.
 
@@ -31,7 +33,7 @@ enum DemoRender {
     static let usage = """
         usage: MacWindowHopper --render-demo <output.png> [--dark|--light] \
         [--screens all|current] [--short-titles] [--preset <name>] \
-        [--hide header,hints,icon,appname,glyph,chip,footer] [--selected <n>] [--rows <n>]
+        [--hide header,hints,icon,appname,glyph,chip,footer] [--selected <n>] [--rows <n>] [--view cards|list]
         """
 
     /// Renders the demo. `arguments` are the words after `--render-demo`. Returns the exit status.
@@ -58,6 +60,14 @@ enum DemoRender {
                 return 2
             }
             layout = HopLayout(look: look)
+        }
+        if let flag = arguments.firstIndex(of: "--view") {
+            guard arguments.indices.contains(flag + 1),
+                  let style = AppSettings.ViewStyle(rawValue: arguments[flag + 1]) else {
+                print(usage)
+                return 2
+            }
+            layout.viewStyle = style
         }
         if let flag = arguments.firstIndex(of: "--hide") {
             guard arguments.indices.contains(flag + 1),

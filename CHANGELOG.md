@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-12
 
+- Card view: the switcher shows windows as a grid of cards, each with a large icon, the title and the app name. It is
+  the default. Settings > Look > View switches back to the list. Arrow keys move between cards as drawn.
+- Custom window order: drag windows in the switcher to arrange them, and the order is remembered.
+- Settings is split into tabs (Look, Show, Windows, General, About) so every control fits on screen.
 - Landing page in `site/` (one static HTML file with inline CSS, no scripts), published to GitHub Pages by
   `.github/workflows/pages.yml`. `scripts/check-site.sh` checks it from `scripts/check.sh`.
 - README: a Demo section with the GIF, a link to the full-quality MP4 and a link to the website.

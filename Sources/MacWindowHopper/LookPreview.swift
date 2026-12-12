@@ -10,6 +10,8 @@
 //   again. The layer masks the panel to the card, so the panel's shadow edge does not spill onto the card.
 // - hitTest returns nil, so clicks reach the card's button, not this view.
 // - The appearance is passed in. A look that follows the system uses the Settings window's color scheme.
+// - The miniature follows the View setting: cards or list. Each fills the same preview box, so the cards style has its
+//   own bounds (a different panel width), and so its own scale.
 // - It reads no windows and no apps. Its icons are the demo's placeholder squares (DemoRender.miniatureContent).
 
 import AppKit
@@ -18,17 +20,21 @@ import MacWindowHopperCore
 final class LookPreviewView: NSView {
     private let panel = HopPanelView()
 
-    /// The regular-density panel without its shadow margin: the bounds every card shows.
-    private static let fullPanelSize: NSSize = HopPanelView.panelSize(
-        for: DemoRender.miniatureContent(layout: HopLayout())
-    )
+    /// The view style the miniature draws (Settings > Look > View). The cards or the list fill the same preview box.
+    private var style = AppSettings.ViewStyle.list
+
+    /// The regular-density panel without its shadow margin, for `style`: the bounds every card shows.
+    private static func fullPanelSize(for style: AppSettings.ViewStyle) -> NSSize {
+        var layout = HopLayout()
+        layout.viewStyle = style
+        return HopPanelView.panelSize(for: DemoRender.miniatureContent(layout: layout))
+    }
+
     /// The bounds the drawing uses. The view scales them into its frame.
-    private let fixedBounds = NSRect(
-        x: HopMetrics.shadowMargin,
-        y: HopMetrics.shadowMargin,
-        width: LookPreviewView.fullPanelSize.width,
-        height: LookPreviewView.fullPanelSize.height
-    )
+    private var fixedBounds: NSRect {
+        let size = Self.fullPanelSize(for: style)
+        return NSRect(x: HopMetrics.shadowMargin, y: HopMetrics.shadowMargin, width: size.width, height: size.height)
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -53,8 +59,11 @@ final class LookPreviewView: NSView {
     }
 
     /// Draws `look` in dark or light. The panel's frame is its full window size; the visible part is the panel itself.
-    func configure(_ look: LookPreset, dark: Bool) {
-        let content = DemoRender.miniatureContent(layout: HopLayout(look: look))
+    func configure(_ look: LookPreset, dark: Bool, style: AppSettings.ViewStyle) {
+        self.style = style
+        var layout = HopLayout(look: look)
+        layout.viewStyle = style
+        let content = DemoRender.miniatureContent(layout: layout)
         guard let appearance = NSAppearance(named: dark ? .darkAqua : .aqua) else {
             return
         }

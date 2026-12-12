@@ -4,6 +4,8 @@
 // name, header and so on) are in the Show section (SettingsView.swift).
 //
 // Gotchas:
+// - The View picker (Cards or List) sits above the cards. It sets AppSettings.viewStyle; a look does not change it. The
+//   miniatures follow it, so the choice shows at once.
 // - A card's button wraps only its face (the miniature, name and tagline). The "Customized" note and its
 //   "Reset to preset" button sit beside the card, so no button is nested in another.
 // - A look that follows the system theme previews in the Settings window's color scheme. Dark and light looks
@@ -29,13 +31,14 @@ enum LookCard {
 struct LookPreviewRepresentable: NSViewRepresentable {
     let look: LookPreset
     let dark: Bool
+    let style: AppSettings.ViewStyle
 
     func makeNSView(context: Context) -> LookPreviewView {
         LookPreviewView(frame: .zero)
     }
 
     func updateNSView(_ view: LookPreviewView, context: Context) {
-        view.configure(look, dark: dark)
+        view.configure(look, dark: dark, style: style)
     }
 }
 
@@ -51,6 +54,11 @@ struct LookSection: View {
 
     var body: some View {
         Section("Look") {
+            Picker("View", selection: store.binding(\.viewStyle)) {
+                Text("Cards").tag(AppSettings.ViewStyle.cards)
+                Text("List").tag(AppSettings.ViewStyle.list)
+            }
+            .pickerStyle(.segmented)
             LazyVGrid(columns: LookSection.columns, alignment: .leading, spacing: 12) {
                 ForEach(LookPreset.allCases, id: \.self) { look in
                     card(look)
@@ -102,7 +110,7 @@ struct LookSection: View {
 
     private func face(_ look: LookPreset, selected: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            LookPreviewRepresentable(look: look, dark: isDark(look))
+            LookPreviewRepresentable(look: look, dark: isDark(look), style: store.settings.viewStyle)
                 .frame(width: LookCard.previewWidth, height: LookCard.previewHeight)
                 .accessibilityHidden(true)
                 .frame(width: LookCard.width, height: LookCard.previewBoxHeight)

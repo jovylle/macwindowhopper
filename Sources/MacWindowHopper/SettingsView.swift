@@ -1,8 +1,9 @@
 // SettingsView.swift
-// The Settings form (SwiftUI): sections Look, Show, General, Windows, Behavior and About, in a fixed 460 pt width. Every
-// control writes straight to SettingsStore, so changes apply live. Standard controls only (Toggle, Picker, Stepper,
-// Menu), with the Hop Hints accent as the tint. The Look section (LookSection.swift) holds the look cards and the
-// Customize controls that used to be the Appearance section.
+// The Settings window content (SwiftUI): five tabs, Look, Show, Windows, General and About, in a fixed 460 pt by
+// 600 pt frame. General holds the General and Behavior sections. Each tab is its own grouped Form, so a tab that is
+// taller than the window scrolls instead of making the window taller than the screen. Every control writes straight
+// to SettingsStore, so changes apply live. Standard controls only (Toggle, Picker, Stepper, Menu), with the Hop Hints
+// accent as the tint. The Look tab is LookSection (LookSection.swift): the look cards and the Customize controls.
 //
 // Gotchas:
 // - Launch at login is SMAppService, not UserDefaults. A failed register or unregister shows its text inline and
@@ -14,8 +15,11 @@
 // - Theme here is only the value; the panel applies it (SwitcherController). This window keeps the system look.
 // - Choosing a look sets theme, density, glyph and app name at once (AppSettings.applying). The Customize controls
 //   then change one value each; the look stays selected and the card says "Customized".
-// - The Show section toggles the parts of the panel. Presets never change them, so they do not mark the look Customized.
+// - The Show tab toggles the parts of the panel. Presets never change them, so they do not mark the look Customized.
 //   The glyph and app name toggles are the same settings the look sets, so changing one does mark it Customized.
+// - Order Custom shows "Reset arrangement" on the Windows tab, which clears the stored custom slots
+//   (ArrangementStore). The next session lists windows from the cleared state. No other setting changes.
+// - The selected tab is view state only. It is not stored, so the window opens on Look each time it is made.
 
 import AppKit
 import MacWindowHopperCore
@@ -92,88 +96,140 @@ extension SettingsStore {
     }
 }
 
+/// The tabs of the Settings window, in the order they show.
+enum SettingsTab: Hashable {
+    case look
+    case show
+    case windows
+    case general
+    case about
+}
+
 struct SettingsView: View {
-    /// The fixed width of the window and the form.
+    /// The fixed width of the window and the tabs.
     static let width: CGFloat = 460
+    /// The fixed height of the window content. Each tab scrolls inside it when its content is taller.
+    static let height: CGFloat = 600
     /// Hop Hints accent (0xF2A33A), used as the control tint.
     static let accent = Color(red: 0.95, green: 0.64, blue: 0.23)
 
     @ObservedObject var store: SettingsStore
+    /// The custom order's stored slots. "Reset arrangement" clears them.
+    let arrangement: ArrangementStore
     /// Returns the apps the "Add app..." menu offers, given the excluded bundle IDs.
     let runningApps: (Set<String>) -> [RunningApps.Choice]
 
+    @State private var tab: SettingsTab = .look
     @State private var loginError: String?
     @State private var showsHiddenIconNote = false
 
     var body: some View {
-        Form {
-            LookSection(store: store)
-            Section("Show") {
-                Toggle("Header", isOn: store.binding(\.showHeader))
-                Toggle("Hint letters", isOn: store.binding(\.showHintLetters))
-                Toggle("App icon", isOn: store.binding(\.showAppIcon))
-                Toggle("App name", isOn: store.binding(\.showAppName))
-                Toggle("Position glyph", isOn: store.binding(\.showPositionGlyph))
-                Toggle("Screen number (all screens)", isOn: store.binding(\.showScreenChip))
-                Toggle("Key hints at the bottom", isOn: store.binding(\.showKeyHints))
-                Text("Everything here can be switched off. The window title is always shown.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        TabView(selection: $tab) {
+            tabForm {
+                LookSection(store: store)
             }
-            Section("General") {
-                Toggle("Launch at login", isOn: launchAtLoginBinding)
-                if let loginError {
-                    Text(loginError)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-                Toggle("Show menu bar icon", isOn: menuBarIconBinding)
-                if showsHiddenIconNote {
-                    Text("Open Settings again with macwindowhopper://settings or by launching the app again.")
+            .tabItem { Label("Look", systemImage: "paintbrush") }
+            .tag(SettingsTab.look)
+
+            tabForm {
+                Section("Show") {
+                    Toggle("Header", isOn: store.binding(\.showHeader))
+                    Toggle("Hint letters", isOn: store.binding(\.showHintLetters))
+                    Toggle("App icon", isOn: store.binding(\.showAppIcon))
+                    Toggle("App name", isOn: store.binding(\.showAppName))
+                    Toggle("Position glyph", isOn: store.binding(\.showPositionGlyph))
+                    Toggle("Screen number (all screens)", isOn: store.binding(\.showScreenChip))
+                    Toggle("Key hints at the bottom", isOn: store.binding(\.showKeyHints))
+                    Text("Everything here can be switched off. The window title is always shown.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            Section("Windows") {
-                Toggle("Include minimized windows", isOn: store.binding(\.includeMinimized))
-                Toggle("Include windows of hidden apps", isOn: store.binding(\.includeHidden))
-                Toggle("Include full-screen windows", isOn: store.binding(\.includeFullscreen))
-                Picker("Screens", selection: store.binding(\.screenScope)) {
-                    Text("This screen").tag(ScreenScope.currentScreen)
-                    Text("All screens").tag(ScreenScope.allScreens)
+            .tabItem { Label("Show", systemImage: "eye") }
+            .tag(SettingsTab.show)
+
+            tabForm {
+                Section("Windows") {
+                    Toggle("Include minimized windows", isOn: store.binding(\.includeMinimized))
+                    Toggle("Include windows of hidden apps", isOn: store.binding(\.includeHidden))
+                    Toggle("Include full-screen windows", isOn: store.binding(\.includeFullscreen))
+                    Picker("Screens", selection: store.binding(\.screenScope)) {
+                        Text("This screen").tag(ScreenScope.currentScreen)
+                        Text("All screens").tag(ScreenScope.allScreens)
+                    }
+                    Text("Windows on other Spaces cannot be listed; macOS only shows the windows of each display's current Space.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Picker("Order", selection: store.binding(\.order)) {
+                        Text("Recently used").tag(AppSettings.WindowOrder.recentlyUsed)
+                        Text("By app").tag(AppSettings.WindowOrder.byApp)
+                        Text("Custom").tag(AppSettings.WindowOrder.custom)
+                    }
+                    if store.settings.order == .custom {
+                        Button("Reset arrangement") {
+                            arrangement.reset()
+                        }
+                    }
+                    excludedApps
                 }
-                Text("Windows on other Spaces cannot be listed; macOS only shows the windows of each display's current Space.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Picker("Order", selection: store.binding(\.order)) {
-                    Text("Recently used").tag(AppSettings.WindowOrder.recentlyUsed)
-                    Text("By app").tag(AppSettings.WindowOrder.byApp)
-                }
-                excludedApps
             }
-            Section("Behavior") {
-                Stepper(value: store.binding(\.showDelayMilliseconds), in: AppSettings.showDelayRange, step: 10) {
-                    Text("Quick-press delay: \(store.settings.showDelayMilliseconds) ms")
-                }
-                Picker("Hold key", selection: store.binding(\.holdModifier)) {
-                    ForEach(AppSettings.HoldModifier.allCases, id: \.self) { modifier in
-                        Text(modifier.displayName).tag(modifier)
+            .tabItem { Label("Windows", systemImage: "macwindow") }
+            .tag(SettingsTab.windows)
+
+            tabForm {
+                Section("General") {
+                    Toggle("Launch at login", isOn: launchAtLoginBinding)
+                    if let loginError {
+                        Text(loginError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                    Toggle("Show menu bar icon", isOn: menuBarIconBinding)
+                    if showsHiddenIconNote {
+                        Text("Open Settings again with macwindowhopper://settings or by launching the app again.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
-                .pickerStyle(.segmented)
-                Text("Option+Shift+V always opens the switcher.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Section("Behavior") {
+                    Stepper(value: store.binding(\.showDelayMilliseconds), in: AppSettings.showDelayRange, step: 10) {
+                        Text("Quick-press delay: \(store.settings.showDelayMilliseconds) ms")
+                    }
+                    Picker("Hold key", selection: store.binding(\.holdModifier)) {
+                        ForEach(AppSettings.HoldModifier.allCases, id: \.self) { modifier in
+                            Text(modifier.displayName).tag(modifier)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("Option+Shift+V always opens the switcher.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
-            Section("About") {
-                LabeledContent("Name", value: AppInfo.displayName)
-                LabeledContent("Version", value: SettingsView.versionText)
-                LabeledContent("Repository", value: AppInfo.repositoryURL)
+            .tabItem { Label("General", systemImage: "gearshape") }
+            .tag(SettingsTab.general)
+
+            tabForm {
+                Section("About") {
+                    LabeledContent("Name", value: AppInfo.displayName)
+                    LabeledContent("Version", value: SettingsView.versionText)
+                    LabeledContent("Repository", value: AppInfo.repositoryURL)
+                }
             }
+            .tabItem { Label("About", systemImage: "info.circle") }
+            .tag(SettingsTab.about)
+        }
+        .frame(width: SettingsView.width, height: SettingsView.height)
+        .tint(SettingsView.accent)
+    }
+
+    /// One tab: a grouped Form at the window width. It scrolls when its content is taller than the window.
+    private func tabForm<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        Form {
+            content()
         }
         .formStyle(.grouped)
         .frame(width: SettingsView.width)
-        .tint(SettingsView.accent)
     }
 
     static var versionText: String {

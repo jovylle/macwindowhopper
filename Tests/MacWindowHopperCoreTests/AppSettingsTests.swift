@@ -100,6 +100,7 @@ struct AppSettingsTests {
         // These strings are stored in UserDefaults and must not change.
         #expect(AppSettings.WindowOrder.recentlyUsed.rawValue == "recentlyUsed")
         #expect(AppSettings.WindowOrder.byApp.rawValue == "byApp")
+        #expect(AppSettings.WindowOrder.custom.rawValue == "custom")
         #expect(AppSettings.HoldModifier.option.rawValue == "option")
         #expect(AppSettings.HoldModifier.control.rawValue == "control")
         #expect(AppSettings.Theme.system.rawValue == "system")
@@ -125,11 +126,49 @@ struct AppSettingsTests {
         #expect(settings == AppSettings(includeMinimized: true))
     }
 
+    @Test func viewStyleDefaultsToCardsAndRoundTrips() throws {
+        #expect(AppSettings.defaults.viewStyle == .cards)
+        for style in AppSettings.ViewStyle.allCases {
+            let data = try JSONEncoder().encode(AppSettings(viewStyle: style))
+            #expect(try JSONDecoder().decode(AppSettings.self, from: data).viewStyle == style)
+        }
+        #expect(try Self.decode(#"{"viewStyle": "list"}"#).viewStyle == .list)
+        #expect(try Self.decode(#"{"viewStyle": "mosaic"}"#).viewStyle == .cards)
+        #expect(try Self.decode("{}").viewStyle == .cards)
+    }
+
+    @Test func viewStyleDoesNotChangeTheFilterOrTheLook() {
+        #expect(AppSettings(viewStyle: .list).filterOptions == AppSettings.defaults.filterOptions)
+        #expect(!AppSettings(viewStyle: .list).isCustomized)
+        #expect(AppSettings(viewStyle: .list).applying(.compact).viewStyle == .list)
+    }
+
     @Test func unknownEnumValueFallsBackToTheDefault() throws {
         let settings = try Self.decode(#"{"theme": "neon", "order": "zigzag", "holdModifier": "command"}"#)
         #expect(settings.theme == .system)
         #expect(settings.order == .recentlyUsed)
         #expect(settings.holdModifier == .option)
+    }
+
+    @Test func customOrderDecodesFromItsRawValue() throws {
+        #expect(try Self.decode(#"{"order": "custom"}"#).order == .custom)
+        #expect(try Self.decode(#"{"order": "byApp"}"#).order == .byApp)
+    }
+
+    @Test func customOrderIsNotTheDefault() {
+        #expect(AppSettings.defaults.order == .recentlyUsed)
+        #expect(AppSettings(order: .custom).order != AppSettings.defaults.order)
+        #expect(AppSettings.WindowOrder.allCases.contains(.custom))
+    }
+
+    @Test func customOrderRoundTripsWithTheOtherFields() throws {
+        let settings = AppSettings(includeHidden: true, order: .custom, holdModifier: .control)
+        let data = try JSONEncoder().encode(settings)
+        #expect(try JSONDecoder().decode(AppSettings.self, from: data) == settings)
+    }
+
+    @Test func customOrderDoesNotChangeTheFilter() {
+        #expect(AppSettings(order: .custom).filterOptions == AppSettings.defaults.filterOptions)
     }
 
     @Test func wrongTypeFallsBackToTheDefault() throws {
