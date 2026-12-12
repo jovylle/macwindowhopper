@@ -34,6 +34,8 @@ import MacWindowHopperCore
 protocol HoldInput: AnyObject {
     /// True while a hold session (Option+Tab) is pending or showing. Only then are keys swallowed.
     var isHoldSessionActive: Bool { get }
+    /// True while a hold session shows the card view: Up and Down are then captured, like Left and Right.
+    var capturesVerticalArrows: Bool { get }
     func holdTab(shift: Bool)
     func holdCommand(_ command: SwitcherCommand)
     /// Option+letter during a hold session. Returns true when the letter is a listed row's hint (the key is then
@@ -158,7 +160,8 @@ final class EventTapTrigger {
             }
             return nil
         }
-        if input?.isHoldSessionActive == true, !SwitcherKey.isVerticalArrow(keyCode),
+        if input?.isHoldSessionActive == true,
+           !SwitcherKey.isVerticalArrow(keyCode) || input?.capturesVerticalArrows == true,
            let command = SwitcherKey.command(keyCode: keyCode, shift: flags.contains(.maskShift)) {
             input?.holdCommand(command)
             return nil

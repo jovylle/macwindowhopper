@@ -14,6 +14,8 @@
 //   controller decides whether a row has that hint (and whether Hint letters are on at all).
 // - The hint letters use the physical key (HintAssigner), so they work on any keyboard layout.
 // - Colors follow the window's effective appearance (light and dark), resolved each time the panel shows.
+// - Custom order: a row can be dragged to another visible row (onMove). A press without a drag still commits the row,
+//   on release. In every other order a press commits on mouse down. Dragging does not make the panel key.
 
 import AppKit
 import MacWindowHopperCore
@@ -22,6 +24,8 @@ final class SwitcherPanel: NSPanel {
     var onCommand: ((SwitcherCommand) -> Void)?
     /// Called with the window index when a row is clicked; the controller commits that window.
     var onRowClick: ((Int) -> Void)?
+    /// Called with (from, to) when a row is dragged to another visible row (custom order); the controller moves it.
+    var onMove: ((Int, Int) -> Void)?
     /// Called when a sticky panel loses key focus (the user clicked elsewhere); it cancels the session.
     var onResignKey: (() -> Void)?
 
@@ -45,6 +49,7 @@ final class SwitcherPanel: NSPanel {
         hasShadow = false
         contentView = hopView
         hopView.onRowClick = { [weak self] index in self?.onRowClick?(index) }
+        hopView.onMove = { [weak self] from, to in self?.onMove?(from, to) }
     }
 
     override var canBecomeKey: Bool { true }
