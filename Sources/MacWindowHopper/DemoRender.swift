@@ -1,18 +1,23 @@
 // DemoRender.swift
 // `MacWindowHopper --render-demo <output.png> [--dark|--light] [--screens all|current] [--short-titles]
-// [--preset <name>] [--hide <parts>] [--view cards|list]` draws the Hop Hints panel with fixed fake windows into a PNG at 2x, so the
-// design can be reviewed without a real desktop. It reads no windows, takes no screenshot and shows no UI. main.swift
-// runs it before NSApplication starts. --screens all draws rows from two fake screens (the second one left of the primary,
-// with negative x) with screen chips. --short-titles draws three short titles, so the panel sits at its minimum width
-// (footer check). --preset draws the panel with that look (LookPreset: hop, compact, mono, ocean, paper, neon) and its
-// density, glyph and app name. --hide switches parts off, as the Show settings do: a comma list of header, hints
-// (hint letters), icon, appname, glyph, chip and footer (key hints). The title is always drawn. --view cards draws the
-// card grid (HopCardView); without it the list is drawn, so the default render and its hash do not change.
+// [--preset <name>] [--hide <parts>] [--selected <n>] [--rows <n>] [--view cards|list]` draws the Hop Hints panel with fixed fake windows
+// into a PNG at 2x, so the design can be reviewed without a real desktop. It reads no windows, takes no screenshot and
+// shows no UI. main.swift runs it before NSApplication starts. --screens all draws rows from two fake screens (the second
+// one left of the primary, with negative x) with screen chips. --short-titles draws three short titles, so the panel sits
+// at its minimum width (footer check). --preset draws the panel with that look (LookPreset: hop, compact, mono, ocean,
+// paper, neon) and its density, glyph and app name. --hide switches parts off, as the Show settings do: a comma list of
+// header, hints (hint letters), icon, appname, glyph, chip and footer (key hints). The title is always drawn.
+// --selected <n> moves the selection to row n (0-based; the default is 1, as before). --rows <n> draws the first n fake
+// rows (the default is every row). Both are for the demo video frames (scripts/export-demo-frames.sh).
+// --view cards draws the card grid (HopCardView); without it the list is drawn, so the default render and its hash do not change.
 //
 // Gotchas:
 // - The rows use fake titles and placeholder icon squares. Nothing here calls Accessibility or touches an app.
 // - A --screens value that is not all or current, a --preset that is not a look, or a --hide with a name that is not
 //   one of the parts, prints the usage and exits 2. --hide needs a value.
+// - --selected and --rows need a whole number, or the usage is printed and the exit status is 2. Out of range values
+//   are clamped, not refused: the selection to the rows drawn, and --rows to 1 ... 8. --rows is applied after
+//   --short-titles, so it can only shorten that list. The default render does not change without the new flags.
 // - The PNG is rendered with cacheDisplay into a bitmap that has twice the point size in pixels. If the system
 //   gives a bitmap of another size, an explicit 2x bitmap is used instead.
 // - Without a flag the dark palette is used.
@@ -28,7 +33,7 @@ enum DemoRender {
     static let usage = """
         usage: MacWindowHopper --render-demo <output.png> [--dark|--light] \
         [--screens all|current] [--short-titles] [--preset <name>] \
-        [--hide header,hints,icon,appname,glyph,chip,footer] [--view cards|list]
+        [--hide header,hints,icon,appname,glyph,chip,footer] [--selected <n>] [--rows <n>] [--view cards|list]
         """
 
     /// Renders the demo. `arguments` are the words after `--render-demo`. Returns the exit status.
@@ -71,10 +76,28 @@ enum DemoRender {
                 return 2
             }
         }
+        var selected = 1
+        if let flag = arguments.firstIndex(of: "--selected") {
+            guard arguments.indices.contains(flag + 1), let value = Int(arguments[flag + 1]) else {
+                print(usage)
+                return 2
+            }
+            selected = value
+        }
+        var rowCount: Int?
+        if let flag = arguments.firstIndex(of: "--rows") {
+            guard arguments.indices.contains(flag + 1), let value = Int(arguments[flag + 1]) else {
+                print(usage)
+                return 2
+            }
+            rowCount = value
+        }
         let content = sampleContent(
             scope: scope,
             shortTitles: arguments.contains("--short-titles"),
-            layout: layout
+            layout: layout,
+            selected: selected,
+            rowCount: rowCount
         )
         let size = HopPanelView.windowSize(for: content)
         let view = HopPanelView(frame: NSRect(origin: .zero, size: size))
@@ -188,29 +211,45 @@ enum DemoRender {
     ]
 
     /// The fake panel content. `scope` .allScreens shows the rows of both screens with chips. `shortTitles` shows
-    /// three windows titled by app name, so the panel is at its minimum width.
+    /// three windows titled by app name, so the panel is at its minimum width. `selected` is the selected row and
+    /// `rowCount` the number of rows to draw; both are clamped (see clampedRowCount and clampedSelection).
     static func sampleContent(
         scope: ScreenScope = .currentScreen,
         shortTitles: Bool = false,
-        layout: HopLayout = HopLayout()
+        layout: HopLayout = HopLayout(),
+        selected: Int = 1,
+        rowCount: Int? = nil
     ) -> HopPanelContent {
         let showsNumbers = scope == .allScreens
         var windows = showsNumbers ? allScreenWindows : primaryWindows
         if shortTitles {
             windows = Array(windows.prefix(3))
         }
+        if let rowCount = rowCount {
+            windows = Array(windows.prefix(clampedRowCount(rowCount)))
+        }
         let rows = windows.map { window in
             row(window, title: shortTitles ? window.app : window.title, screenNumber: showsNumbers ? window.screen : nil)
         }
         return HopPanelContent(
             rows: rows,
-            selectedIndex: 1,
+            selectedIndex: clampedSelection(selected, rows: rows.count),
             message: nil,
             screenName: "Built-in Display",
             showsAccessibilityHint: false,
             layout: layout,
             showsScreenNumbers: showsNumbers
         )
+    }
+
+    /// The number of rows --rows may ask for: 1 to 8, the eight fake windows on the primary screen.
+    static func clampedRowCount(_ value: Int) -> Int {
+        min(max(value, 1), 8)
+    }
+
+    /// The selected row for `rows` drawn rows: 0 ... rows - 1. The default 1 stays 1 with two or more rows.
+    static func clampedSelection(_ value: Int, rows: Int) -> Int {
+        min(max(value, 0), max(rows - 1, 0))
     }
 
     /// Three fake windows with the header left at "This screen": the miniature each look card shows in Settings.
