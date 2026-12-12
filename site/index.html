@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>MacWindowHopper: a window switcher that tells you why it stops working</title>
+<meta name="description" content="MacWindowHopper is a free macOS window switcher. Hold Option and press Tab to list the windows on your current screen. If a shortcut cannot work, the app says why.">
+<link rel="canonical" href="https://jovylle.github.io/macwindowhopper/">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/icon.png">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MacWindowHopper">
+<meta property="og:title" content="MacWindowHopper: a window switcher that tells you why it stops working">
+<meta property="og:description" content="Hold Option and press Tab to list the windows on your current screen. If a shortcut cannot work, the app says why.">
+<meta property="og:url" content="https://jovylle.github.io/macwindowhopper/">
+<meta property="og:image" content="https://jovylle.github.io/macwindowhopper/assets/poster.jpg">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="900">
+<meta property="og:image:alt" content="A frame from the MacWindowHopper demo video, showing the Hop Hints window list over invented windows.">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="MacWindowHopper: a window switcher that tells you why it stops working">
+<meta name="twitter:description" content="Hold Option and press Tab to list the windows on your current screen. If a shortcut cannot work, the app says why.">
+<meta name="twitter:image" content="https://jovylle.github.io/macwindowhopper/assets/poster.jpg">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "MacWindowHopper",
+  "description": "A macOS menu bar window switcher. Hold Option and press Tab to list the windows on the current screen. If a shortcut cannot work, the app says why.",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "macOS",
+  "softwareVersion": "0.1.0",
+  "url": "https://jovylle.github.io/macwindowhopper/",
+  "downloadUrl": "https://github.com/jovylle/macwindowhopper/releases/latest",
+  "codeRepository": "https://github.com/jovylle/macwindowhopper",
+  "license": "https://github.com/jovylle/macwindowhopper/blob/master/LICENSE",
+  "offers": {
+    "@type": "Offer",
+    "price": 0,
+    "priceCurrency": "USD"
+  }
+}
+</script>
+
+<style>
+  :root {
+    color-scheme: dark light;
+    --bg: #15130F;
+    --text: #F2EDE3;
+    --muted: #A39E92;
+    --accent: #F2A33A;
+    --on-accent: #15130F;
+    --hair: #2B2822;
+    --card: #1C1A15;
+    --radius: 14px;
+    --font: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
+    --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #F6F1E7;
+      --text: #1B1A17;
+      --muted: #6F6A5E;
+      --accent: #C77A12;
+      --on-accent: #1B1A17;
+      --hair: #DDD5C5;
+      --card: #FBF8F2;
+    }
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 17px;
+    line-height: 1.6;
+  }
+  img, video { display: block; max-width: 100%; height: auto; }
+  a { color: var(--text); text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  a:hover { text-decoration-thickness: 3px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  h1, h2, h3 { line-height: 1.2; margin: 0; font-weight: 700; }
+  h1 { font-size: clamp(2rem, 5vw, 3.25rem); letter-spacing: -0.02em; }
+  h2 { font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: -0.01em; margin-bottom: 16px; }
+  h3 { font-size: 1.125rem; margin-bottom: 8px; }
+  p { margin: 0 0 16px; }
+  p:last-child { margin-bottom: 0; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+  @media (min-width: 600px) { .wrap { padding: 0 24px; } }
+  section { padding: 64px 0; border-top: 1px solid var(--hair); }
+  .muted { color: var(--muted); }
+  .fine { font-size: 0.9375rem; color: var(--muted); }
+  .lead { font-size: 1.125rem; color: var(--muted); max-width: 40em; }
+
+  .skip-link {
+    position: absolute;
+    left: 16px;
+    top: -100px;
+    background: var(--accent);
+    color: var(--on-accent);
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-weight: 600;
+    text-decoration: none;
+    z-index: 10;
+  }
+  .skip-link:focus { top: 16px; }
+
+  /* Header */
+  .site-header { border-bottom: 1px solid var(--hair); }
+  .site-header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-top: 16px; padding-bottom: 16px; }
+  .brand { display: inline-flex; align-items: center; gap: 12px; font-weight: 700; text-decoration: none; }
+  .brand img { width: 32px; height: 32px; border-radius: 8px; }
+  .site-nav ul { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; padding: 0; }
+  .site-nav a { text-decoration: none; color: var(--muted); padding: 8px 0; display: inline-block; min-height: 44px; line-height: 28px; }
+  .site-nav a:hover { color: var(--text); }
+
+  /* Hero */
+  .hero { padding: 64px 0 56px; }
+  .hero h1 { max-width: 18em; margin-bottom: 24px; }
+  .hero .lead { margin-bottom: 32px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 12px 24px;
+    border-radius: var(--radius);
+    border: 1px solid var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+    font-size: 1rem;
+  }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-secondary { background: transparent; color: var(--text); border-color: var(--hair); }
+  .btn-secondary:hover { border-color: var(--muted); }
+
+  /* Keys */
+  kbd {
+    display: inline-block;
+    min-width: 2.25em;
+    padding: 2px 10px 4px;
+    border: 1px solid var(--hair);
+    border-bottom-width: 3px;
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  /* Demo */
+  .video-frame {
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    border-radius: var(--radius);
+    overflow: hidden;
+    border: 1px solid var(--hair);
+    background: #000;
+  }
+  .video-frame video { width: 100%; height: 100%; object-fit: contain; }
+  .caption { margin-top: 16px; color: var(--muted); }
+
+  /* Cards */
+  .features-panel { margin: 0 0 32px; }
+  .features-panel img { width: 100%; max-width: 420px; border-radius: var(--radius); border: 1px solid var(--hair); }
+  .features-panel figcaption { margin-top: 12px; color: var(--muted); }
+  .cards { display: grid; gap: 16px; grid-template-columns: 1fr; list-style: none; margin: 0; padding: 0; }
+  @media (min-width: 600px) { .cards { grid-template-columns: repeat(2, 1fr); } }
+  @media (min-width: 900px) { .cards { grid-template-columns: repeat(3, 1fr); } }
+  .card { background: var(--card); border: 1px solid var(--hair); border-radius: var(--radius); padding: 24px; }
+  .card p { color: var(--muted); }
+
+  /* Looks */
+  .looks { display: grid; gap: 24px; grid-template-columns: 1fr; list-style: none; margin: 0; padding: 0; }
+  @media (min-width: 600px) { .looks { grid-template-columns: repeat(2, 1fr); } }
+  @media (min-width: 900px) { .looks { grid-template-columns: repeat(3, 1fr); } }
+  .look { margin: 0; }
+  .look img { width: 100%; border-radius: var(--radius); border: 1px solid var(--hair); background: var(--card); }
+  .look figcaption { margin-top: 12px; }
+  .look figcaption p { color: var(--muted); margin: 0; }
+  .look-settings { margin: 32px 0 0; }
+  .look-settings img { width: 100%; border-radius: var(--radius); border: 1px solid var(--hair); max-width: 480px; }
+  .look-settings figcaption { margin-top: 12px; color: var(--muted); }
+
+  /* Why */
+  .why p + p { margin-top: 16px; }
+  .why figure { margin: 32px 0 0; }
+  .why figure img { width: 100%; border-radius: var(--radius); border: 1px solid var(--hair); max-width: 560px; }
+  .why figcaption { margin-top: 12px; color: var(--muted); }
+
+  /* Install */
+  .steps { padding-left: 24px; margin: 0; }
+  .steps li { padding-left: 8px; margin-bottom: 16px; }
+  .steps li:last-child { margin-bottom: 0; }
+  .steps li::marker { color: var(--accent); font-weight: 700; }
+  .install-note { margin-top: 24px; padding: 16px 20px; border: 1px solid var(--hair); border-radius: var(--radius); background: var(--card); color: var(--muted); }
+
+  /* FAQ */
+  .faq details { border: 1px solid var(--hair); border-radius: var(--radius); background: var(--card); margin-bottom: 12px; }
+  .faq details:last-child { margin-bottom: 0; }
+  .faq summary { cursor: pointer; padding: 16px 24px; min-height: 48px; font-weight: 600; list-style-position: outside; }
+  .faq details[open] summary { border-bottom: 1px solid var(--hair); }
+  .faq .answer { padding: 16px 24px 24px; }
+  .faq .answer p { color: var(--text); }
+  .faq .answer p + p { margin-top: 12px; }
+
+  /* Comparison */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--hair); border-radius: var(--radius); }
+  table { width: 100%; border-collapse: collapse; min-width: 640px; font-size: 0.9375rem; }
+  th, td { text-align: left; vertical-align: top; padding: 12px 16px; border-bottom: 1px solid var(--hair); }
+  thead th { font-weight: 700; border-bottom-width: 1px; }
+  tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+  tbody th { font-weight: 600; width: 26%; }
+  .table-note { margin-top: 16px; color: var(--muted); font-size: 0.9375rem; }
+
+  /* Footer */
+  .site-footer { border-top: 1px solid var(--hair); padding: 32px 0; font-size: 0.9375rem; color: var(--muted); }
+  .site-footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between; }
+  .site-footer ul { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; padding: 0; }
+  .site-footer a { color: var(--text); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="#top">
+      <img src="assets/icon.png" width="32" height="32" alt="MacWindowHopper icon">
+      <span>MacWindowHopper</span>
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#looks">Looks</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#faq">FAQ</a></li>
+        <li><a href="https://github.com/jovylle/macwindowhopper">GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero" id="top">
+  <div class="wrap">
+    <h1>A window switcher that tells you why it stops working.</h1>
+    <p class="lead">Hold <kbd>Option</kbd> and press <kbd>Tab</kbd> to list the windows on your current screen. If a shortcut cannot work, the app says why.</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="https://github.com/jovylle/macwindowhopper/releases/latest">Download for macOS</a>
+      <a class="btn btn-secondary" href="https://github.com/jovylle/macwindowhopper">View on GitHub</a>
+    </div>
+    <p class="fine">Free and open source (MIT). macOS 13 or later. The build is not notarized yet: how to open it the first time is <a href="#install">below</a>.</p>
+  </div>
+</section>
+
+<section id="demo" aria-labelledby="demo-title">
+  <div class="wrap">
+    <h2 id="demo-title">Demo</h2>
+    <figure style="margin:0">
+      <div class="video-frame">
+        <video controls preload="metadata" playsinline poster="assets/poster.jpg" width="1920" height="1080" aria-describedby="demo-caption">
+          <source src="assets/demo.mp4" type="video/mp4">
+          Your browser cannot play this video.
+        </video>
+      </div>
+      <figcaption class="caption" id="demo-caption">32 seconds. The windows shown are invented; nothing is taken from a real desktop.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="features" aria-labelledby="features-title">
+  <div class="wrap">
+    <h2 id="features-title">Features</h2>
+    <figure class="features-panel">
+      <img src="assets/hop-hints-dark.png" width="968" height="1012" loading="lazy" alt="The Hop Hints panel in the dark Hop look: eight sample windows, each with a letter key, a small screen diagram, and the selected row highlighted in amber.">
+      <figcaption>The Hop Hints panel. Each row has a letter; the selected row is highlighted.</figcaption>
+    </figure>
+    <ul class="cards">
+      <li class="card">
+        <h3>Jump by letter</h3>
+        <p>Each window in the list gets a letter. Press it to switch to that window at once. Hint letters can be turned off in Settings.</p>
+      </li>
+      <li class="card">
+        <h3>Only the windows you can see on this screen</h3>
+        <p>The list shows the windows on screen now, on the display under your pointer. Windows on other Spaces are not listed. Settings can list every screen instead.</p>
+      </li>
+      <li class="card">
+        <h3>Tells you why it fails</h3>
+        <p>When Secure Event Input, a missing Accessibility permission or another app's Option+Tab shortcut gets in the way, the Diagnostics window says which one and what to do.</p>
+      </li>
+      <li class="card">
+        <h3>Six looks</h3>
+        <p>Hop, Compact, Mono, Ocean, Paper and Neon. Each one sets the colors, the row density, and whether rows show the position glyph and the app name.</p>
+      </li>
+      <li class="card">
+        <h3>Show only what you want</h3>
+        <p>Every part of the panel can be switched off: the header, hint letters, app icon, app name, position glyph, screen number and key hints. The window title always stays.</p>
+      </li>
+      <li class="card">
+        <h3>Report a problem in a few words</h3>
+        <p>Nothing is sent until you press Send. Show what is sent displays the exact data first. For what a report contains, see <a href="https://github.com/jovylle/macwindowhopper/blob/master/docs/PRIVACY.md">the privacy notes on GitHub</a>.</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section id="looks" aria-labelledby="looks-title">
+  <div class="wrap">
+    <h2 id="looks-title">Looks</h2>
+    <p class="lead">Six presets. Choose one in Settings, under Look. The next switcher session uses it.</p>
+    <ul class="looks">
+      <li class="look">
+        <figure style="margin:0">
+          <img src="assets/preset-hop-dark.png" width="968" height="1012" loading="lazy" alt="Hop look: a dark panel with amber key letters and selection, listing sample windows.">
+          <figcaption>
+            <h3>Hop (default)</h3>
+            <p>The original amber look on a warm dark panel.</p>
+          </figcaption>
+        </figure>
+      </li>
+      <li class="look">
+        <figure style="margin:0">
+          <img src="assets/preset-compact-dark.png" width="968" height="884" loading="lazy" alt="Compact look: a dark panel with shorter rows and window titles only.">
+          <figcaption>
+            <h3>Compact</h3>
+            <p>The Hop palette with 36 pt rows, titles only.</p>
+          </figcaption>
+        </figure>
+      </li>
+      <li class="look">
+        <figure style="margin:0">
+          <img src="assets/preset-mono-dark.png" width="968" height="1012" loading="lazy" alt="Mono look: a grayscale dark panel with plain letter keys and no position glyph.">
+          <figcaption>
+            <h3>Mono</h3>
+            <p>Grayscale, plain letters, pill selection, no position glyph.</p>
+          </figcaption>
+        </figure>
+      </li>
+      <li class="look">
+        <figure style="margin:0">
+          <img src="assets/preset-ocean-dark.png" width="968" height="1012" loading="lazy" alt="Ocean look: a deep blue dark panel with a pill-shaped selection.">
+          <figcaption>
+            <h3>Ocean</h3>
+            <p>Deep blue, always dark, pill selection, larger corners.</p>
+          </figcaption>
+        </figure>
+      </li>
+      <li class="look">
+        <figure style="margin:0">
+          <img src="assets/preset-paper-dark.png" width="968" height="1012" loading="lazy" alt="Paper look: a light warm panel with a green accent and sample windows.">
+          <figcaption>
+            <h3>Paper</h3>
+            <p>Warm paper with a green accent, always light.</p>
+          </figcaption>
+        </figure>
+      </li>
+      <li class="look">
+        <figure style="margin:0">
+          <img src="assets/preset-neon-dark.png" width="968" height="884" loading="lazy" alt="Neon look: a near-black panel with a bright mint accent and compact rows.">
+          <figcaption>
+            <h3>Neon</h3>
+            <p>Near-black with a bright mint accent, compact, pill selection.</p>
+          </figcaption>
+        </figure>
+      </li>
+    </ul>
+    <figure class="look-settings">
+      <img src="assets/look-dark.png" width="920" height="1126" loading="lazy" alt="The Look section of Settings in dark appearance: six cards, each a small preview of one look.">
+      <figcaption>The Look section in Settings. Each card is a miniature of the switcher in that look.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="why" aria-labelledby="why-title">
+  <div class="wrap">
+    <h2 id="why-title">Why it exists</h2>
+    <div class="why">
+      <p>macOS has a feature called Secure Event Input. Some apps turn it on. Terminal's Secure Keyboard Entry does, and so does any password field. While it is on, macOS hides key presses from the event tap that a window switcher uses to see Option+Tab. The switcher then does nothing, and it tells you nothing.</p>
+      <p>MacWindowHopper has a second path for that case. Carbon hotkeys for Option+Tab keep working while Secure Event Input is on, so the switcher can still open. It was tested on a Mac with Secure Event Input held by a test process: Option+Tab opened the switcher and releasing Option closed it.</p>
+      <p>The Diagnostics window shows which path is working and why. When another app holds Secure Event Input, it names that app, if macOS reports which app holds it.</p>
+    </div>
+    <figure>
+      <img src="assets/diagnostics-secure-input.png" width="960" height="800" loading="lazy" alt="Diagnostics window: a warning that Terminal has Secure Event Input on, and a shortcut check showing key presses seen by the hotkey fallback.">
+      <figcaption>The Diagnostics window with Secure Event Input held by Terminal. The values are sample data.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="install" aria-labelledby="install-title">
+  <div class="wrap">
+    <h2 id="install-title">Install</h2>
+    <ol class="steps">
+      <li>Download <code>MacWindowHopper-0.1.0.dmg</code> from the <a href="https://github.com/jovylle/macwindowhopper/releases">Releases page</a>. Check it with the <code>.sha256</code> file next to it.</li>
+      <li>Drag MacWindowHopper into Applications.</li>
+      <li>Open it once from Applications. macOS says it cannot be opened. Open System Settings, go to Privacy &amp; Security, find the message about MacWindowHopper, and click <strong>Open Anyway</strong>. Confirm with your password or Touch ID. On macOS 13 and 14, Control-clicking the app and choosing Open also works.</li>
+      <li>Grant Accessibility when the app asks. You can also turn on MacWindowHopper in System Settings &gt; Privacy &amp; Security &gt; Accessibility.</li>
+      <li>Hold <kbd>Option</kbd> and press <kbd>Tab</kbd>.</li>
+    </ol>
+    <p class="install-note">Only do this for a DMG you downloaded from the Releases page and checked. To build from source instead, see <a href="https://github.com/jovylle/macwindowhopper#build-from-source">Build from source</a> in the README.</p>
+  </div>
+</section>
+
+<section id="faq" aria-labelledby="faq-title">
+  <div class="wrap">
+    <h2 id="faq-title">FAQ</h2>
+    <div class="faq">
+      <details>
+        <summary>Why does it ask for Accessibility?</summary>
+        <div class="answer">
+          <p>Accessibility lets the app list windows, raise them, and run the Option+Tab key listener. Without it the window list stays empty. The app does not ask for Screen Recording.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Why do I have to add it again after an update?</summary>
+        <div class="answer">
+          <p>macOS ties the Accessibility permission to the app's code signature. Until a Developer ID signature is available, each build is ad hoc signed, so macOS may treat an update as a new app and ignore the old permission.</p>
+          <p>Remove MacWindowHopper from the Accessibility list, add it again, then choose <strong>Re-arm triggers</strong> from the menu bar item.</p>
+        </div>
+      </details>
+      <details>
+        <summary>What if Option+Tab does nothing?</summary>
+        <div class="answer">
+          <p>Open Diagnostics from the menu bar item, or open <code>macwindowhopper://diagnostics</code>. Its verdict and findings name the problem and what to do.</p>
+          <p>Common causes: Accessibility is not granted; another app has Secure Event Input on, such as Terminal's Secure Keyboard Entry; or another app already owns Option+Tab. Quit that other app, or use Option+Shift+V, which opens the switcher too.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Does it send data?</summary>
+        <div class="answer">
+          <p>No, not on its own. The app has no telemetry, no crash reporting and no background network use. It connects to the network only when you press Send in the Report a problem window. For the details, see <a href="https://github.com/jovylle/macwindowhopper/blob/master/docs/PRIVACY.md">the privacy notes on GitHub</a>.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Which windows does it list?</summary>
+        <div class="answer">
+          <p>Windows that are on screen right now, on the screen under your pointer, most recently used first. Its own windows, system overlays and small helper windows are never listed.</p>
+          <p>Minimized windows and windows of hidden apps are off by default, and Settings can include them. Full-screen windows are included by default, but they are not fully tested yet.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Does it list windows on other Spaces?</summary>
+        <div class="answer">
+          <p>No. macOS shows only the windows on each display's current Space, so windows on other Spaces cannot be listed, and switching to them is not supported.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section id="compare" aria-labelledby="compare-title">
+  <div class="wrap">
+    <h2 id="compare-title">How it compares</h2>
+    <p class="muted">Read from each project's GitHub README, release notes and issues on 2026-12-04. "Not stated" means we did not find it there, not that the feature is missing. Projects change; check their pages before relying on a cell.</p>
+    <div class="table-wrap" role="region" aria-label="Comparison table" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col"></th>
+            <th scope="col">MacWindowHopper</th>
+            <th scope="col">AltTab</th>
+            <th scope="col">DockDoor</th>
+            <th scope="col">WindowHop</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Jump to a window by pressing a letter</th>
+            <td>Yes</td>
+            <td>Requested, open (#210)</td>
+            <td>Not stated</td>
+            <td>Not stated</td>
+          </tr>
+          <tr>
+            <th scope="row">Windows on other Spaces</th>
+            <td>No</td>
+            <td>Not stated</td>
+            <td>Yes</td>
+            <td>Yes, except Spaces not visited since launch</td>
+          </tr>
+          <tr>
+            <th scope="row">Window previews</th>
+            <td>No</td>
+            <td>Not stated</td>
+            <td>Yes, live thumbnails</td>
+            <td>Optional, needs Screen Recording</td>
+          </tr>
+          <tr>
+            <th scope="row">Minimized windows</th>
+            <td>Opt-in setting</td>
+            <td>Not stated</td>
+            <td>Yes, in previews</td>
+            <td>Off by default, setting</td>
+          </tr>
+          <tr>
+            <th scope="row">Close a window from the switcher</th>
+            <td>Yes</td>
+            <td>Not stated</td>
+            <td>Yes, close buttons</td>
+            <td>Yes, with confirmation</td>
+          </tr>
+          <tr>
+            <th scope="row">Option+Tab fallback when Secure Event Input blocks the key listener</th>
+            <td>Yes, plus a diagnostics window</td>
+            <td>Not stated</td>
+            <td>Not stated</td>
+            <td>Falls back to the system Command+Tab in password fields</td>
+          </tr>
+          <tr>
+            <th scope="row">License</th>
+            <td>MIT</td>
+            <td>GPL-3.0 (per the repository)</td>
+            <td>Not stated</td>
+            <td>GPL-3.0</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>MacWindowHopper 0.1.0. Free and open source under the <a href="https://github.com/jovylle/macwindowhopper/blob/master/LICENSE">MIT license</a>.</p>
+    <ul>
+      <li><a href="https://github.com/jovylle/macwindowhopper/issues">GitHub issues</a></li>
+      <li><a href="https://github.com/jovylle/macwindowhopper/blob/master/docs/PRIVACY.md">Privacy</a></li>
+    </ul>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -2,6 +2,15 @@
 
 Hold Option and press Tab to hop between the windows on the screen under your pointer.
 
+## Demo
+
+![Demo: hold Option and press Tab to move through the window list, then release Option to raise a window](assets/demo/macwindowhopper-demo.gif)
+
+- [Full-quality video with sound (MP4, 32 s)](https://github.com/jovylle/macwindowhopper/releases/download/v0.1.0/MacWindowHopper-demo.mp4)
+- [Website](https://jovylle.github.io/macwindowhopper/)
+
+The demo video uses invented windows only.
+
 MacWindowHopper is a macOS menu bar app (no Dock icon, no dependencies) that lists the windows on the current screen,
 lets you pick one, and raises it when you release Option. Status: version 0.1.0, the first public release.
 See [CHANGELOG.md](CHANGELOG.md).
@@ -165,7 +174,7 @@ Every row shows a hint letter in a keycap. Press the letter to jump to that wind
     moves once.
 
 The hotkeys need no Accessibility permission to register. Listing and raising windows still need it.
-This fallback is designed but **not verified on a real Mac yet**; use the manual test under Troubleshooting.
+The fallback was tested on a Mac running macOS 26 while a test process held Secure Event Input: Option+Tab opened the switcher and releasing Option closed it (key presses were sent by a program, not typed by hand). Holding Tab and other keys is still untested under the lock; use the manual test under Troubleshooting.
 
 ## Settings
 
@@ -411,8 +420,8 @@ on the Mac. Record the result of each step.
   lists every display; a window is listed under the display that holds its center. Other displays are not tested
   beyond the fake two-screen render.
 - **Secure Event Input:** while another app holds it, the event tap gets no key presses. Option+Tab then runs
-  on the Carbon hotkey fallback described under Triggers, which is designed but not yet verified on a real
-  Mac. If that fallback fails, the menu item and Option+Shift+V still open the switcher, and the Diagnostics
+  on the Carbon hotkey fallback described under Triggers, which was tested once with a test process holding the lock (opening and
+  closing only, with synthetic key presses). If that fallback fails, the menu item and Option+Shift+V still open the switcher, and the Diagnostics
   lines show which path is down.
 - **Option+Backspace swallowed during a hold session:** while a hold session runs, Backspace (close), Shift+Backspace
   (quit app) are taken by the switcher, with or without Option. Option+Backspace therefore does not
@@ -438,13 +447,23 @@ exits. It shows no UI and changes nothing. Run it from the build output:
 
 Each line names its window's screen (`screen 1`, `screen 2`, ...; `screen none` when the window is on no screen).
 
-`MacWindowHopper --render-demo <output.png> [--dark|--light] [--screens all|current] [--short-titles] [--preset <name>] [--hide <parts>] [--view cards|list]`
+`MacWindowHopper --render-demo <output.png> [--dark|--light] [--screens all|current] [--short-titles] [--preset <name>] [--hide <parts>] [--selected <n>] [--rows <n>] [--view cards|list]`
 draws the Hop Hints panel with fake windows into a 2x PNG, so the design can be reviewed without a real desktop. It reads
 no windows and takes no screenshot. `--screens all` draws rows from two fake screens with their screen chips. `--short-titles`
 draws three short titles, so the panel is at its 420 pt minimum width (use it to check the footer fits).
 `--hide` switches parts off, the same parts as the Show settings: a comma list of `header`, `hints`, `icon`, `appname`,
 `glyph`, `chip` and `footer`. The title is always drawn. For example `--render-demo out.png --hide header,hints,icon,appname,glyph,chip,footer`
 draws the title only. `--view cards` draws the card grid; without it the list is drawn.
+`--selected <n>` puts the selection on row n (0-based; the default is 1, as before). `--rows <n>` draws the first n fake
+rows (the default is every row: 8 on one screen, 7 with `--screens all`). Both are clamped rather than refused: the
+selection stays on a drawn row, and `--rows` stays between 1 and 8. A value that is not a whole number prints the usage and exits 2.
+
+`scripts/export-demo-frames.sh <out-dir>` builds the binary into `.build-check` and writes the frames for the demo video
+into `<out-dir>`: the panel with the selection on rows 0 to 3 (`panel-dark-sel0.png` to `panel-dark-sel3.png`, 6 rows), 3 rows,
+one file per preset, the minimal and glyph-off panels, the Look section, the two Diagnostics renders and the report. All
+of it is fake data. The panel PNGs are transparent outside the rounded panel and its shadow; the Settings, Diagnostics and
+report PNGs have an opaque background. The directory is created. A path inside this repository is refused unless it is
+under `/tmp` or `--force` is given.
 
 `MacWindowHopper --diagnose` prints the Diagnostics findings and the one-line context for the process that runs it,
 then exits 0. It checks Accessibility, Secure Event Input (and who holds it), the windows the switcher would list, and

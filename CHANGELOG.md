@@ -6,11 +6,17 @@
   the default. Settings > Look > View switches back to the list. Arrow keys move between cards as drawn.
 - Custom window order: drag windows in the switcher to arrange them, and the order is remembered.
 - Settings is split into tabs (Look, Show, Windows, General, About) so every control fits on screen.
+- Landing page in `site/` (one static HTML file with inline CSS, no scripts), published to GitHub Pages by
+  `.github/workflows/pages.yml`. `scripts/check-site.sh` checks it from `scripts/check.sh`.
+- README: a Demo section with the GIF, a link to the full-quality MP4 and a link to the website.
 - Removed the search feature (`/`, Option+Tab search mode, `--render-demo --search`).
 - Removed the Esc cancel hint from the footer. Escape still cancels.
 - Show settings: switch off the header, the hint letters (which also disables jump-by-letter), the app icon, the app
   name, the position glyph, the screen-number chip and the key hints. Each defaults to on; presets do not change them.
 - `--render-demo --hide <parts>` previews the panel with parts switched off.
+- `--render-demo --selected <n>` and `--rows <n>` put the selection on a row and draw the first n fake rows. Both are
+  clamped. Without them the render does not change.
+- `scripts/export-demo-frames.sh <out-dir>` writes the demo video frames (fake data, transparent 2x panel PNGs).
 
 ## 0.1.0 - 2026-12-04
 
