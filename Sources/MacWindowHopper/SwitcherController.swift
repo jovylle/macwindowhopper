@@ -18,7 +18,10 @@
 // - Actions: Backspace closes the selected window (AXPress on its close button) and Shift+Backspace quits its app.
 //   The session stays open. 150 ms later the list is read again with the same settings, the selection keeps its
 //   index (clamped), and the panel is redrawn. Close and quit keys are ignored until that reload has run.
-// - Escape cancels the session. Up and Down move the selection in a sticky session.
+// - Escape cancels the session. Up and Down move the selection in a sticky session. With the card view (Settings >
+//   Look > View, the default) all four arrows move to the neighbouring card as drawn (CardGrid), Tab still walks the
+//   cycle, and a hold session captures Up and Down as well (capturesVerticalArrows). Under Secure Event Input the
+//   hotkey fallback registers Left and Right only, so Up and Down need the event tap there.
 // - Shift+Up and Shift+Down arrive as .moveUp and .moveDown. In a sticky session with the custom order they move the
 //   selected window one slot (moveSelected, ADR 0005). In every other case they act as Up and Down (previous and next).
 // - Custom order moves (keys and drags) both go through moveRow(from:to:). A drag in the panel never commits: the
@@ -127,6 +130,11 @@ final class SwitcherController: HoldInput {
 
     // MARK: Triggers
 
+    /// True while a hold session shows cards: Up and Down are then captured too, because they move between grid rows.
+    var capturesVerticalArrows: Bool {
+        isHoldSessionActive && isCards
+    }
+
     var isHoldSessionActive: Bool {
         switch phase {
         case .pending, .holding: return true
@@ -229,20 +237,68 @@ final class SwitcherController: HoldInput {
             closeSelected()
         case .quitApp:
             quitSelected()
-        case .moveUp:
-            // Shift+Up moves the selected window up in a sticky custom session (ADR 0005). Elsewhere it is previous.
-            if phase == .sticky, session.order == .custom {
-                moveSelected(by: -1)
-            } else {
-                handle(.previous)
+        case .left, .right, .up, .down:
+            navigate(command)
+        case .moveUp, .moveDown, .moveLeft, .moveRight:
+            // Shift plus an arrow moves the selected window in a sticky custom session (ADR 0005). Elsewhere it acts
+            // as the plain arrow.
+            moveOrNavigate(command)
+        }
+    }
+
+    private var isCards: Bool {
+        session.viewStyle == .cards
+    }
+
+    /// The grid direction an arrow command means, or nil for a command that is not an arrow.
+    private func direction(of command: SwitcherCommand) -> GridDirection? {
+        switch command {
+        case .left, .moveLeft: return .left
+        case .right, .moveRight: return .right
+        case .up, .moveUp: return .up
+        case .down, .moveDown: return .down
+        default: return nil
+        }
+    }
+
+    /// An arrow key. In the list, Left and Up are previous and Right and Down are next. In the cards they move to the
+    /// neighbouring card by what is drawn (CardGrid), which in the custom order is not the Tab cycle.
+    private func navigate(_ command: SwitcherCommand) {
+        guard let direction = direction(of: command) else { return }
+        guard isCards else {
+            handle(direction == .left || direction == .up ? .previous : .next)
+            return
+        }
+        guard !windows.isEmpty else { return }
+        let target = CardGrid(count: windows.count).neighbor(of: selectedRow, direction)
+        if let position = rowCycle.firstIndex(of: target) {
+            selection = SwitcherSelection(count: windows.count, index: position)
+        }
+        if case .pending = phase {
+            showHolding()
+        } else {
+            panel.select(selectedRow)
+        }
+    }
+
+    /// Shift plus an arrow: moves the selected window in a sticky custom session (ADR 0005), a card or a grid row in
+    /// the card view and a row in the list. In any other session it is the plain arrow.
+    private func moveOrNavigate(_ command: SwitcherCommand) {
+        guard phase == .sticky, session.order == .custom, let direction = direction(of: command) else {
+            switch command {
+            case .moveUp: navigate(.up)
+            case .moveDown: navigate(.down)
+            case .moveLeft: navigate(.left)
+            default: navigate(.right)
             }
-        case .moveDown:
-            // Shift+Down moves the selected window down in a sticky custom session (ADR 0005). Elsewhere it is next.
-            if phase == .sticky, session.order == .custom {
-                moveSelected(by: 1)
-            } else {
-                handle(.next)
-            }
+            return
+        }
+        let columns = CardGrid(count: windows.count).columns
+        switch direction {
+        case .left: moveSelected(by: -1)
+        case .right: moveSelected(by: 1)
+        case .up: moveSelected(by: isCards ? -columns : -1)
+        case .down: moveSelected(by: isCards ? columns : 1)
         }
     }
 
@@ -322,6 +378,7 @@ final class SwitcherController: HoldInput {
     /// Moves the selected window `offset` rows in the custom order (ADR 0005). Recency does not change, so the
     /// selection stays on the moved window. At the top or bottom, or where rows have no slot, nothing moves.
     private func moveSelected(by offset: Int) {
+        guard windows.indices.contains(selectedRow + offset) else { return }
         moveRow(from: selectedRow, to: selectedRow + offset)
     }
 

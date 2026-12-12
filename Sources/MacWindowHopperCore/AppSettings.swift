@@ -11,6 +11,8 @@
 // - Raw values of the enums are stored in UserDefaults and in JSON. Do not rename them.
 // - The defaults are the out-of-the-box behavior. With defaults, WindowFilterOptions and the switcher behave
 //   exactly as they did before settings existed (see AppSettingsTests).
+// - viewStyle defaults to cards (the grid). A stored list stays a list. A missing or unknown value reads as cards, so
+//   an existing user sees the card view after updating; Settings > Look > View switches back.
 // - lookPreset defaults to hop when it is missing, so an existing user keeps their theme, density and toggles and
 //   reads as Hop. isCustomized is computed from them; nothing is migrated or rewritten.
 // - applying(_:) sets the four appearance fields from the preset. The individual fields stay editable afterwards.
@@ -26,6 +28,13 @@ public struct AppSettings: Equatable, Codable, Sendable {
         case byApp
         /// Rows keep the owner's arrangement (fixed slots, see ADR 0005). Option+Tab still cycles by recency.
         case custom
+    }
+
+    public enum ViewStyle: String, Codable, CaseIterable, Sendable {
+        /// A grid of cards: a big icon, the title and the app name on each (CardGrid). The default.
+        case cards
+        /// One window per row, in a vertical list.
+        case list
     }
 
     public enum HoldModifier: String, Codable, CaseIterable, Sendable {
@@ -73,6 +82,8 @@ public struct AppSettings: Equatable, Codable, Sendable {
     public var screenScope: ScreenScope
     public var excludedBundleIDs: Set<String>
     public var order: WindowOrder
+    /// Cards (the default) or the list. A look still sets the colors, density and parts; this sets the shape.
+    public var viewStyle: ViewStyle
 
     // Behavior
     /// How long Option+Tab waits before the panel shows. Clamped to `showDelayRange`.
@@ -110,6 +121,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
         screenScope: ScreenScope = .currentScreen,
         excludedBundleIDs: Set<String> = [],
         order: WindowOrder = .recentlyUsed,
+        viewStyle: ViewStyle = .cards,
         showDelayMilliseconds: Int = AppSettings.defaultShowDelayMilliseconds,
         holdModifier: HoldModifier = .option,
         lookPreset: LookPreset = LookPreset.defaultPreset,
@@ -131,6 +143,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
         self.screenScope = screenScope
         self.excludedBundleIDs = excludedBundleIDs
         self.order = order
+        self.viewStyle = viewStyle
         self.showDelayMilliseconds = Self.clampDelay(showDelayMilliseconds)
         self.holdModifier = holdModifier
         self.lookPreset = lookPreset
@@ -188,7 +201,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case launchAtLogin, showMenuBarIcon
-        case includeMinimized, includeHidden, includeFullscreen, screenScope, excludedBundleIDs, order
+        case includeMinimized, includeHidden, includeFullscreen, screenScope, excludedBundleIDs, order, viewStyle
         case showDelayMilliseconds, holdModifier
         case lookPreset, theme, density, showPositionGlyph, showAppName
         case showHeader, showHintLetters, showAppIcon, showScreenChip, showKeyHints
@@ -209,6 +222,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
             excludedBundleIDs: Self.value(Set<String>.self, .excludedBundleIDs, in: container)
                 ?? fallback.excludedBundleIDs,
             order: Self.enumValue(WindowOrder.self, .order, in: container) ?? fallback.order,
+            viewStyle: Self.enumValue(ViewStyle.self, .viewStyle, in: container) ?? fallback.viewStyle,
             showDelayMilliseconds: Self.value(Int.self, .showDelayMilliseconds, in: container)
                 ?? fallback.showDelayMilliseconds,
             holdModifier: Self.enumValue(HoldModifier.self, .holdModifier, in: container) ?? fallback.holdModifier,

@@ -11,16 +11,26 @@
 //   when the key is a letter key with the right modifiers (the callers check that).
 // - Backspace and Shift+Backspace close the selected window and quit its app. Up and Down move the selection in a
 //   sticky session. During a hold session the event tap passes them through (SwitcherKey.isVerticalArrow), so
-//   arrows still reach the app underneath until the panel has the keyboard.
+//   arrows still reach the app underneath until the panel has the keyboard. The card view is the exception: its
+//   hold session captures Up and Down too (HoldInput.capturesVerticalArrows).
+// - The four arrows are .left, .right, .up and .down (Shift makes them .moveLeft, .moveRight, .moveUp, .moveDown).
+//   The app decides what they do for the list and for the cards. Tab and grave stay .next and .previous.
 // - Shift+Up and Shift+Down are .moveUp and .moveDown. In the custom order they move the selected window one slot
-//   (ADR 0005). In the other orders the app treats them as previous and next, as before. Plain Up and Down stay
-//   .previous and .next. This file only maps keys; the app decides what each command does.
+//   (ADR 0005). In the other orders the app treats them as previous and next, as before. In the card view
+//   they also move by a card or a grid row (.moveLeft and .moveRight too). This file only maps keys; the app decides
+//   what each command does.
 
 import Foundation
 
 public enum SwitcherCommand: Equatable, Sendable {
     case next
     case previous
+    /// An arrow key. In the list, Left and Up act as previous and Right and Down as next. In the card view they move
+    /// to the neighbouring card (CardGrid.neighbor).
+    case left
+    case right
+    case up
+    case down
     case commit
     case cancel
     /// A Hop Hints letter: jump to that row and commit it at once (see HintAssigner).
@@ -33,6 +43,10 @@ public enum SwitcherCommand: Equatable, Sendable {
     case moveUp
     /// Shift+Down: move the selected window one slot down in the custom order (ADR 0005).
     case moveDown
+    /// Shift+Left and Shift+Right: in the card view with the custom order, move the selected window one card.
+    /// Elsewhere they act as previous and next, as Left and Right did before.
+    case moveLeft
+    case moveRight
 }
 
 public struct SwitcherSelection: Equatable, Sendable {
@@ -88,12 +102,12 @@ public enum SwitcherKey {
         switch keyCode {
         case tab: return shift ? .previous : .next
         case grave: return .previous
-        case rightArrow: return .next
-        case leftArrow: return .previous
+        case rightArrow: return shift ? .moveRight : .right
+        case leftArrow: return shift ? .moveLeft : .left
         case returnKey, keypadEnter: return .commit
         case escape: return .cancel
-        case upArrow: return shift ? .moveUp : .previous
-        case downArrow: return shift ? .moveDown : .next
+        case upArrow: return shift ? .moveUp : .up
+        case downArrow: return shift ? .moveDown : .down
         case backspace: return shift ? .quitApp : .closeWindow
         default: return nil
         }

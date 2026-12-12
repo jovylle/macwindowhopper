@@ -59,8 +59,8 @@ struct SwitcherSelectionTests {
         #expect(SwitcherKey.command(keyCode: 48, shift: false) == .next)
         #expect(SwitcherKey.command(keyCode: 48, shift: true) == .previous)
         #expect(SwitcherKey.command(keyCode: 50, shift: false) == .previous)
-        #expect(SwitcherKey.command(keyCode: 124, shift: false) == .next)
-        #expect(SwitcherKey.command(keyCode: 123, shift: false) == .previous)
+        #expect(SwitcherKey.command(keyCode: 124, shift: false) == .right)
+        #expect(SwitcherKey.command(keyCode: 123, shift: false) == .left)
         #expect(SwitcherKey.command(keyCode: 36, shift: false) == .commit)
         #expect(SwitcherKey.command(keyCode: 76, shift: false) == .commit)
         #expect(SwitcherKey.command(keyCode: 53, shift: false) == .cancel)
@@ -73,8 +73,8 @@ struct SwitcherSelectionTests {
     }
 
     @Test func upAndDownMoveTheSelection() {
-        #expect(SwitcherKey.command(keyCode: 126, shift: false) == .previous)
-        #expect(SwitcherKey.command(keyCode: 125, shift: false) == .next)
+        #expect(SwitcherKey.command(keyCode: 126, shift: false) == .up)
+        #expect(SwitcherKey.command(keyCode: 125, shift: false) == .down)
         #expect(SwitcherKey.isVerticalArrow(126))
         #expect(SwitcherKey.isVerticalArrow(125))
         #expect(!SwitcherKey.isVerticalArrow(123))
@@ -86,14 +86,21 @@ struct SwitcherSelectionTests {
         #expect(SwitcherKey.command(keyCode: 125, shift: true) == .moveDown)
     }
 
-    @Test func plainUpAndDownStillMapToPreviousAndNext() {
-        #expect(SwitcherKey.command(keyCode: 126, shift: false) == .previous)
-        #expect(SwitcherKey.command(keyCode: 125, shift: false) == .next)
+    @Test func plainArrowsAreDirectionsNotTabSteps() {
+        #expect(SwitcherKey.command(keyCode: 126, shift: false) == .up)
+        #expect(SwitcherKey.command(keyCode: 125, shift: false) == .down)
+        #expect(SwitcherKey.command(keyCode: 123, shift: false) == .left)
+        #expect(SwitcherKey.command(keyCode: 124, shift: false) == .right)
+        #expect(SwitcherCommand.left != .previous)
+        #expect(SwitcherCommand.right != .next)
+    }
+
+    @Test func shiftLeftAndShiftRightMoveTheSelectedWindow() {
+        #expect(SwitcherKey.command(keyCode: 123, shift: true) == .moveLeft)
+        #expect(SwitcherKey.command(keyCode: 124, shift: true) == .moveRight)
     }
 
     @Test func shiftOnOtherKeysDoesNotChangeTheirCommand() {
-        #expect(SwitcherKey.command(keyCode: 123, shift: true) == .previous)
-        #expect(SwitcherKey.command(keyCode: 124, shift: true) == .next)
         #expect(SwitcherKey.command(keyCode: 36, shift: true) == .commit)
         #expect(SwitcherKey.command(keyCode: 53, shift: true) == .cancel)
         #expect(SwitcherKey.command(keyCode: 50, shift: true) == .previous)

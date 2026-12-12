@@ -19,10 +19,12 @@
 // - At most 9 rows show. The visible page follows the selection (ListViewport), and it moves only when the
 //   selection leaves it.
 // - Custom order (allowsReorder, set from session.order == .custom) changes the mouse. A press records the point and
-//   commits only on release, and only if the pointer did not move more than 4 pt (window coordinates). Past 4 pt it is
+//   commits only on release, and only if the pointer did not move more than 6 pt (window coordinates). Past 4 pt it is
 //   a drag: release on a visible row moves that row there (HopPanelView.onMove). Release off the visible page, or on
 //   the same row, does nothing. A drag never commits, and the drop itself does not commit either. The drop uses the
 //   pointer's height only. Outside custom order a press commits on mouse down, as before, and a drag does nothing.
+// - While a drag runs, a picture of the dragged tile follows the pointer (the ghost, with a shadow), the original is
+//   faded to 30%, and the tile under the pointer gets an accent fill and a solid 3 pt outline (the drop lands there). The drag threshold is 6 pt, so a click with a slightly moving pointer still commits.
 // - A drag in a hold session does not end it: the panel does not take the keyboard, and nothing here calls the
 //   session on mouse down or during the drag. If Option is released during the drag, the session commits as it does
 //   now (SwitcherController.optionReleased), and the drop that follows finds no session and does nothing.
@@ -39,6 +41,11 @@
 // - The footer shows the key hints (Key hints on, with rows), or a notice (for example "This window cannot be closed"),
 //   or the Accessibility note when there are no rows. It is not drawn when it has nothing to say. Escape cancels, but
 //   the footer does not say so.
+// - Card view (HopLayout.viewStyle == .cards, the default from Settings): the rows are HopCardView tiles in a grid
+//   (CardGrid, Core). Columns, visible grid rows, arrow navigation and the drop target come from CardGrid; the panel
+//   is at least 420 pt wide and the cards are centered in it. The tiles share HopTileView (mouse, selection) with the
+//   list rows, so clicking, dragging and the custom order behave the same. The render demo and the look previews
+//   always use the list (HopLayout's own default), so their hash is unchanged.
 // - The default footer must fit the minimum panel (420 pt) without truncating. Check it with
 //   --render-demo --short-titles, which draws the panel at its minimum width. "⇧⇥ back" is not in the footer
 //   (Shift+Tab still works; README lists it).
@@ -127,20 +134,32 @@ struct HopLayout: Equatable {
     var parts: PanelLayout
     /// The look: its palette, hint style, row style and corner radius.
     var look: LookPreset
+    /// Cards (a grid) or the list. This type's default is the list, so the demo and the look previews keep the original
+    /// drawing; the app passes the Settings value through init(settings:).
+    var viewStyle: AppSettings.ViewStyle
 
-    init(parts: PanelLayout = PanelLayout(), look: LookPreset = LookPreset.defaultPreset) {
+    init(
+        parts: PanelLayout = PanelLayout(),
+        look: LookPreset = LookPreset.defaultPreset,
+        viewStyle: AppSettings.ViewStyle = .list
+    ) {
         self.parts = parts
         self.look = look
+        self.viewStyle = viewStyle
     }
 
-    /// The layout the settings ask for: the parts, the density and the look.
+    /// The layout the settings ask for: the parts, the density, the look and the view style.
     init(settings: AppSettings) {
-        self.init(parts: PanelLayout(settings: settings), look: settings.lookPreset)
+        self.init(parts: PanelLayout(settings: settings), look: settings.lookPreset, viewStyle: settings.viewStyle)
     }
 
-    /// The layout a look draws with: its density, glyph and app name, and every other part on.
+    /// The layout a look draws with: its density, glyph and app name, and every other part on. Always the list.
     init(look: LookPreset) {
-        self.init(settings: AppSettings.defaults.applying(look))
+        self.init(parts: PanelLayout(settings: AppSettings.defaults.applying(look)), look: look, viewStyle: .list)
+    }
+
+    var isCards: Bool {
+        viewStyle == .cards
     }
 
     var rowHeight: CGFloat {
@@ -272,8 +291,11 @@ final class HopPanelView: NSView {
         showsAccessibilityHint: false
     )
     private var palette = HopPalette.dark
+    /// The first visible row (list) or the first visible grid row (cards).
     private var viewportStart = 0
-    private var rowViews: [HopRowView] = []
+    private var rowViews: [HopTileView] = []
+    /// The picture of the dragged tile that follows the pointer (moveGhost).
+    private var ghost: NSImageView?
 
     override var isFlipped: Bool { true }
 
@@ -288,6 +310,14 @@ final class HopPanelView: NSView {
 
     /// The size of the panel itself, without the shadow margin.
     static func panelSize(for content: HopPanelContent) -> NSSize {
+        if content.layout.isCards {
+            let parts = content.layout.parts
+            let width = max(parts.cardsWidth(count: content.rows.count), HopMetrics.minimumPanelWidth)
+            return NSSize(
+                width: ceil(width),
+                height: parts.cardsHeight(count: content.rows.count, hasMessage: content.hasFooterMessage)
+            )
+        }
         let widest = content.rows.reduce(CGFloat(0)) { max($0, titleWidth($1.title)) }
         let chrome = content.layout.parts.chromeWidth(showsChips: content.showsChips)
         let width = min(max(chrome + widest, HopMetrics.minimumPanelWidth), HopMetrics.maximumPanelWidth)
@@ -299,24 +329,27 @@ final class HopPanelView: NSView {
     func configure(_ content: HopPanelContent, appearance: NSAppearance) {
         self.content = content
         palette = HopPalette.matching(appearance, look: content.layout.look)
-        viewportStart = ListViewport.start(
+        viewportStart = viewport(selected: content.selectedIndex, current: 0)
+        rebuildRows()
+    }
+
+    /// The first visible row (list) or grid row (cards) for `selected`.
+    private func viewport(selected: Int, current: Int) -> Int {
+        if content.layout.isCards {
+            return CardGrid(count: content.rows.count).firstVisibleRow(selected: selected, current: current)
+        }
+        return ListViewport.start(
             count: content.rows.count,
-            selected: content.selectedIndex,
-            current: 0,
+            selected: selected,
+            current: current,
             rows: HopMetrics.maxVisibleRows
         )
-        rebuildRows()
     }
 
     /// Moves the selection. The rows are rebuilt only when the visible page changes.
     func select(_ index: Int) {
         content.selectedIndex = index
-        let start = ListViewport.start(
-            count: content.rows.count,
-            selected: index,
-            current: viewportStart,
-            rows: HopMetrics.maxVisibleRows
-        )
+        let start = viewport(selected: index, current: viewportStart)
         if start == viewportStart {
             for row in rowViews {
                 row.isSelected = row.index == index
@@ -357,6 +390,10 @@ final class HopPanelView: NSView {
             needsDisplay = true
             return
         }
+        if content.layout.isCards {
+            rebuildCards()
+            return
+        }
         let panel = panelRect
         let innerWidth = panel.width - HopMetrics.padding * 2
         let firstRowY = listTop
@@ -376,6 +413,7 @@ final class HopPanelView: NSView {
             row.onClick = { [weak self] clicked in self?.onRowClick?(clicked) }
             row.allowsReorder = content.allowsReorder
             row.onDrop = { [weak self] from, windowPoint in self?.dragEnded(from: from, at: windowPoint) }
+            row.onDragUpdate = { [weak self] from, windowPoint in self?.dragMoved(from: from, at: windowPoint) }
             let slot = CGFloat(index - viewportStart)
             row.frame = NSRect(
                 x: panel.minX + HopMetrics.padding,
@@ -389,9 +427,55 @@ final class HopPanelView: NSView {
         needsDisplay = true
     }
 
+    /// The card grid's left edge: the cards are centered in the panel.
+    private var gridOriginX: CGFloat {
+        let panel = panelRect
+        let columns = CardGrid(count: content.rows.count).columns
+        return panel.midX - CardGrid.contentWidth(columns: columns) / 2
+    }
+
+    /// Builds the visible cards of the grid.
+    private func rebuildCards() {
+        let grid = CardGrid(count: content.rows.count)
+        let cardHeight = CardGrid.cardHeight(for: content.layout.parts.density)
+        let originX = gridOriginX
+        let originY = listTop
+        for index in grid.visibleIndexes(from: viewportStart) {
+            let hint = content.layout.parts.showsHintLetters ? HintAssigner.letter(forIndex: index) : nil
+            let card = HopCardView(index: index, hint: hint, data: content.rows[index], layout: content.layout)
+            card.palette = palette
+            card.isSelected = index == content.selectedIndex
+            card.onClick = { [weak self] clicked in self?.onRowClick?(clicked) }
+            card.allowsReorder = content.allowsReorder
+            card.onDrop = { [weak self] from, windowPoint in self?.dragEnded(from: from, at: windowPoint) }
+            card.onDragUpdate = { [weak self] from, windowPoint in self?.dragMoved(from: from, at: windowPoint) }
+            let column = CGFloat(grid.column(of: index))
+            let row = CGFloat(grid.row(of: index) - viewportStart)
+            card.frame = NSRect(
+                x: originX + column * (CardGrid.cardWidth + CardGrid.spacing),
+                y: originY + row * (cardHeight + CardGrid.spacing),
+                width: CardGrid.cardWidth,
+                height: cardHeight
+            )
+            addSubview(card)
+            rowViews.append(card)
+        }
+        needsDisplay = true
+    }
+
     /// The row a drop at `windowPoint` (window coordinates) lands on, or nil when the pointer is off the visible page.
     private func dropRow(at windowPoint: NSPoint) -> Int? {
         let point = convert(windowPoint, from: nil)
+        if content.layout.isCards {
+            return CardGrid(count: content.rows.count).dropIndex(
+                pointX: point.x,
+                pointY: point.y,
+                originX: gridOriginX,
+                originY: listTop,
+                firstRow: viewportStart,
+                cardHeight: CardGrid.cardHeight(for: content.layout.parts.density)
+            )
+        }
         let pitch = content.layout.rowHeight + HopMetrics.rowSpacing
         let page = rowViews.count
         guard ReorderDrop.isOnPage(pointY: point.y, firstRowY: listTop, pitch: pitch, visibleCount: page) else {
@@ -405,6 +489,70 @@ final class HopPanelView: NSView {
             visibleCount: page,
             rowCount: content.rows.count
         )
+    }
+
+    /// A drag moved: mark the tile the drop would land on. A nil point (drag over) clears the mark.
+    private func dragMoved(from index: Int, at windowPoint: NSPoint?) {
+        moveGhost(of: index, to: windowPoint)
+        var target: Int?
+        if let windowPoint, let hovered = dropRow(at: windowPoint), hovered != index {
+            target = hovered
+        }
+        for tile in rowViews {
+            tile.isDropTarget = tile.index == target
+        }
+    }
+
+    /// The floating copy of the dragged tile that follows the pointer. Created on the first move, removed when the drag
+    /// ends (a nil point). It is a picture of the tile, so it never takes a mouse event.
+    private func moveGhost(of index: Int, to windowPoint: NSPoint?) {
+        guard let windowPoint else {
+            ghost?.removeFromSuperview()
+            ghost = nil
+            return
+        }
+        if ghost == nil {
+            guard let tile = rowViews.first(where: { $0.index == index }),
+                  let rep = tile.bitmapImageRepForCachingDisplay(in: tile.bounds) else { return }
+            // Take the picture at full strength: the tile itself is already faded as the drag source.
+            let fade = tile.alphaValue
+            tile.alphaValue = 1
+            tile.cacheDisplay(in: tile.bounds, to: rep)
+            tile.alphaValue = fade
+            // An opaque backing in the panel color, so the cards under the ghost do not show through it.
+            let background = palette.background
+            let selected = palette.accent.withAlphaComponent(HopMetrics.selectionFillAlpha)
+            let radius = content.layout.cornerRadius > 14 ? 20 : CGFloat(12)
+            let image = NSImage(size: tile.bounds.size)
+            image.lockFocus()
+            let bounds = NSRect(origin: .zero, size: tile.bounds.size)
+            let shape = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+            background.setFill()
+            shape.fill()
+            selected.setFill()
+            shape.fill()
+            let snapshot = NSImage(size: tile.bounds.size)
+            snapshot.addRepresentation(rep)
+            snapshot.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1)
+            image.unlockFocus()
+            let picture = NSImageView(image: image)
+            // 80% of the tile, so the tile it hovers over stays visible around it.
+            picture.frame = NSRect(origin: tile.frame.origin, size: NSSize(width: tile.frame.width * 0.8, height: tile.frame.height * 0.8))
+            picture.alphaValue = 1
+            picture.wantsLayer = true
+            picture.shadow = {
+                let shadow = NSShadow()
+                shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
+                shadow.shadowBlurRadius = 14
+                shadow.shadowOffset = NSSize(width: 0, height: -6)
+                return shadow
+            }()
+            addSubview(picture)
+            ghost = picture
+        }
+        guard let ghost else { return }
+        let point = convert(windowPoint, from: nil)
+        ghost.setFrameOrigin(NSPoint(x: point.x - ghost.frame.width / 2, y: point.y - ghost.frame.height / 2))
     }
 
     /// A drag ended: move the row to the visible row under the drop. A drop on the same row, or off the page, does
@@ -527,22 +675,37 @@ final class HopPanelView: NSView {
     }
 }
 
-/// One row: hint keycap, app icon, title over app name, and the position glyph. Clicking it reports its index.
-final class HopRowView: NSView {
+/// One window in the panel, as a list row or a card. It holds what both share: the window index, the palette, the
+/// selected state and the mouse (click, or press and drag in the custom order).
+class HopTileView: NSView {
     let index: Int
     var onClick: ((Int) -> Void)?
-    /// Custom order: the row can be dragged. Set by HopPanelView from HopPanelContent.allowsReorder.
+    /// Custom order: the tile can be dragged. Set by HopPanelView from HopPanelContent.allowsReorder.
     var allowsReorder = false
-    /// Custom order: a drag ended here. Gets the row's index and the release point in window coordinates.
+    /// Custom order: a drag ended here. Gets the tile's index and the release point in window coordinates.
     var onDrop: ((Int, NSPoint) -> Void)?
     /// Custom order: where the press started (window coordinates), or nil when no press is in progress.
     private var pressPoint: NSPoint?
     private var isDragging = false
     /// Movement in points that turns a press into a drag.
-    private static let dragThreshold: CGFloat = 4
+    private static let dragThreshold: CGFloat = 6
+    /// Custom order: called while a drag runs with the tile's index and the pointer (window coordinates), and with
+    /// nil when the drag ends. The panel uses it to mark the tile the drop would land on.
+    var onDragUpdate: ((Int, NSPoint?) -> Void)?
+    /// True while this tile is the one being dragged: it is drawn faded.
+    private(set) var isDragSource = false {
+        didSet { alphaValue = isDragSource ? 0.3 : 1 }
+    }
+    /// True while a drag hovers over this tile: it is drawn with a dashed accent outline.
+    var isDropTarget = false {
+        didSet {
+            guard oldValue != isDropTarget else { return }
+            needsDisplay = true
+        }
+    }
     var palette = HopPalette.dark {
         didSet {
-            glyph?.palette = palette
+            paletteChanged()
             needsDisplay = true
         }
     }
@@ -554,57 +717,20 @@ final class HopRowView: NSView {
         }
     }
 
-    /// The hint letter in the keycap. Nil when Hint letters are off or the row has no letter.
-    private let hint: Character?
-    private let data: HopRow
-    private let parts: PanelLayout
-    private let hintStyle: LookPreset.HintStyle
-    private let rowStyle: LookPreset.RowStyle
-    private let glyph: WindowGlyphView?
-
-    init(
-        index: Int,
-        hint: Character?,
-        data: HopRow,
-        layout: HopLayout
-    ) {
+    init(index: Int) {
         self.index = index
-        self.hint = hint
-        self.data = data
-        self.parts = layout.parts
-        self.hintStyle = layout.look.definition.hintStyle
-        self.rowStyle = layout.look.definition.rowStyle
-        self.glyph = layout.parts.showsGlyph
-            ? WindowGlyphView(windowFrame: data.windowFrame, screenFrame: data.screenFrame)
-            : nil
         super.init(frame: .zero)
-        if let glyph {
-            addSubview(glyph)
-        }
-        setAccessibilityElement(true)
-        setAccessibilityRole(.row)
-        let spoken = hint.map { "\($0), " } ?? ""
-        let screenText = data.screenNumber.map { ", screen \($0)" } ?? ""
-        setAccessibilityLabel("\(spoken)\(data.title), \(data.appName)\(screenText)")
-        setAccessibilitySelected(isSelected)
     }
 
-    /// Rows are built in code only; storyboards and nib archives are not used.
+    /// Tiles are built in code only; storyboards and nib archives are not used.
     required init?(coder: NSCoder) {
         return nil
     }
 
-    override var isFlipped: Bool { true }
+    /// A subclass updates the parts that hold their own palette (the position glyph).
+    func paletteChanged() {}
 
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        glyph?.frame = NSRect(
-            x: newSize.width - 12 - HopMetrics.glyphSize.width,
-            y: (newSize.height - HopMetrics.glyphSize.height) / 2,
-            width: HopMetrics.glyphSize.width,
-            height: HopMetrics.glyphSize.height
-        )
-    }
+    override var isFlipped: Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         // Outside the custom order a press commits at once, as it always has.
@@ -623,19 +749,108 @@ final class HopRowView: NSView {
         let dy = event.locationInWindow.y - start.y
         if (dx * dx + dy * dy).squareRoot() > Self.dragThreshold {
             isDragging = true
+            isDragSource = true
+        }
+        if isDragging {
+            onDragUpdate?(index, event.locationInWindow)
         }
     }
 
-    /// Custom order only. A press without a drag commits the row. A drag ends in onDrop (a move, or nothing).
+    /// Custom order only. A press without a drag commits the tile. A drag ends in onDrop (a move, or nothing).
     override func mouseUp(with event: NSEvent) {
         guard allowsReorder, pressPoint != nil else { return }
         pressPoint = nil
         if isDragging {
             isDragging = false
+            isDragSource = false
+            onDragUpdate?(index, nil)
             onDrop?(index, event.locationInWindow)
         } else {
             onClick?(index)
         }
+    }
+
+    /// A strong accent fill and a solid 3 pt outline when a drag hovers over this tile. Subclasses call it last in draw.
+    func drawDropHighlight(radius: CGFloat) {
+        guard isDropTarget else { return }
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: radius, yRadius: radius)
+        palette.accent.withAlphaComponent(0.3).setFill()
+        shape.fill()
+        shape.lineWidth = 3
+        palette.accent.setStroke()
+        shape.stroke()
+    }
+
+    func drawCentered(_ text: String, font: NSFont, color: NSColor, in rect: NSRect) {
+        let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
+        let size = string.size()
+        string.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
+    }
+
+    func drawTruncated(_ text: String, font: NSFont, color: NSColor, in rect: NSRect) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let string = NSAttributedString(
+            string: text,
+            attributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+        )
+        string.draw(in: rect)
+    }
+}
+
+/// One row: hint keycap, app icon, title over app name, and the position glyph. Clicking it reports its index.
+final class HopRowView: HopTileView {
+    /// The hint letter in the keycap. Nil when Hint letters are off or the row has no letter.
+    private let hint: Character?
+    private let data: HopRow
+    private let parts: PanelLayout
+    private let hintStyle: LookPreset.HintStyle
+    private let rowStyle: LookPreset.RowStyle
+    private let glyph: WindowGlyphView?
+
+    init(
+        index: Int,
+        hint: Character?,
+        data: HopRow,
+        layout: HopLayout
+    ) {
+        self.hint = hint
+        self.data = data
+        self.parts = layout.parts
+        self.hintStyle = layout.look.definition.hintStyle
+        self.rowStyle = layout.look.definition.rowStyle
+        self.glyph = layout.parts.showsGlyph
+            ? WindowGlyphView(windowFrame: data.windowFrame, screenFrame: data.screenFrame)
+            : nil
+        super.init(index: index)
+        if let glyph {
+            addSubview(glyph)
+        }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.row)
+        let spoken = hint.map { "\($0), " } ?? ""
+        let screenText = data.screenNumber.map { ", screen \($0)" } ?? ""
+        setAccessibilityLabel("\(spoken)\(data.title), \(data.appName)\(screenText)")
+        setAccessibilitySelected(isSelected)
+    }
+
+    /// Rows are built in code only; storyboards and nib archives are not used.
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    override func paletteChanged() {
+        glyph?.palette = palette
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        glyph?.frame = NSRect(
+            x: newSize.width - 12 - HopMetrics.glyphSize.width,
+            y: (newSize.height - HopMetrics.glyphSize.height) / 2,
+            width: HopMetrics.glyphSize.width,
+            height: HopMetrics.glyphSize.height
+        )
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -706,6 +921,7 @@ final class HopRowView: NSView {
                 in: NSRect(x: textX, y: (height - titleHeight) / 2, width: textWidth, height: titleHeight)
             )
         }
+        drawDropHighlight(radius: rowStyle == .pill ? height / 2 : 8)
     }
 
     /// The keycap at the left edge: a rounded outline (keycap style) or the letter alone (plain style). Filled with the
@@ -754,22 +970,6 @@ final class HopRowView: NSView {
         palette.secondary.withAlphaComponent(0.6).setStroke()
         outline.stroke()
         drawCentered("\(number)", font: HopFonts.screenNumber, color: palette.secondary, in: chip)
-    }
-
-    private func drawCentered(_ text: String, font: NSFont, color: NSColor, in rect: NSRect) {
-        let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
-        let size = string.size()
-        string.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
-    }
-
-    private func drawTruncated(_ text: String, font: NSFont, color: NSColor, in rect: NSRect) {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
-        let string = NSAttributedString(
-            string: text,
-            attributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
-        )
-        string.draw(in: rect)
     }
 }
 

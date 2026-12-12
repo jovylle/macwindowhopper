@@ -371,6 +371,18 @@ The build and unit tests cannot cover this. Run it on the Mac yourself.
 Record the result of each step. If step 1 fails, the Secure Event Input fallback does not work on this macOS
 version, and the Carbon hotkey assumption under Triggers is wrong.
 
+### Manual test: card view
+
+The card grid is the default view (Settings > Look > View: Cards or List). On the Mac:
+
+1. Open the switcher. Windows show as cards: icon, title, app name, hint letter top-left, position glyph top-right.
+2. Arrow keys (sticky session, from the menu item) move to the neighbouring card, wrapping at the edges. Tab still
+   goes by recency.
+3. Hold Option, press Tab, then Up or Down: the selection moves a grid row and the keys do not reach the app below.
+4. With more than 12 windows the grid shows 3 rows and scrolls with the selection.
+5. With Order = Custom: drag a card onto another card, or press Shift+Arrow, and the window moves to that slot.
+6. Switch View to List: the original rows come back.
+
 ### Manual test: custom order
 
 The build and unit tests cannot cover the panel or the mouse. Set Settings > Windows > Order to Custom, then run these
@@ -426,13 +438,13 @@ exits. It shows no UI and changes nothing. Run it from the build output:
 
 Each line names its window's screen (`screen 1`, `screen 2`, ...; `screen none` when the window is on no screen).
 
-`MacWindowHopper --render-demo <output.png> [--dark|--light] [--screens all|current] [--short-titles] [--preset <name>] [--hide <parts>]`
+`MacWindowHopper --render-demo <output.png> [--dark|--light] [--screens all|current] [--short-titles] [--preset <name>] [--hide <parts>] [--view cards|list]`
 draws the Hop Hints panel with fake windows into a 2x PNG, so the design can be reviewed without a real desktop. It reads
 no windows and takes no screenshot. `--screens all` draws rows from two fake screens with their screen chips. `--short-titles`
 draws three short titles, so the panel is at its 420 pt minimum width (use it to check the footer fits).
 `--hide` switches parts off, the same parts as the Show settings: a comma list of `header`, `hints`, `icon`, `appname`,
 `glyph`, `chip` and `footer`. The title is always drawn. For example `--render-demo out.png --hide header,hints,icon,appname,glyph,chip,footer`
-draws the title only.
+draws the title only. `--view cards` draws the card grid; without it the list is drawn.
 
 `MacWindowHopper --diagnose` prints the Diagnostics findings and the one-line context for the process that runs it,
 then exits 0. It checks Accessibility, Secure Event Input (and who holds it), the windows the switcher would list, and

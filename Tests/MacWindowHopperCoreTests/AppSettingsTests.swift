@@ -126,6 +126,23 @@ struct AppSettingsTests {
         #expect(settings == AppSettings(includeMinimized: true))
     }
 
+    @Test func viewStyleDefaultsToCardsAndRoundTrips() throws {
+        #expect(AppSettings.defaults.viewStyle == .cards)
+        for style in AppSettings.ViewStyle.allCases {
+            let data = try JSONEncoder().encode(AppSettings(viewStyle: style))
+            #expect(try JSONDecoder().decode(AppSettings.self, from: data).viewStyle == style)
+        }
+        #expect(try Self.decode(#"{"viewStyle": "list"}"#).viewStyle == .list)
+        #expect(try Self.decode(#"{"viewStyle": "mosaic"}"#).viewStyle == .cards)
+        #expect(try Self.decode("{}").viewStyle == .cards)
+    }
+
+    @Test func viewStyleDoesNotChangeTheFilterOrTheLook() {
+        #expect(AppSettings(viewStyle: .list).filterOptions == AppSettings.defaults.filterOptions)
+        #expect(!AppSettings(viewStyle: .list).isCustomized)
+        #expect(AppSettings(viewStyle: .list).applying(.compact).viewStyle == .list)
+    }
+
     @Test func unknownEnumValueFallsBackToTheDefault() throws {
         let settings = try Self.decode(#"{"theme": "neon", "order": "zigzag", "holdModifier": "command"}"#)
         #expect(settings.theme == .system)

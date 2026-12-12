@@ -40,7 +40,9 @@ trigger  ->  controller  ->  provider  ->  filter  ->  panel  ->  raiser
    Hop Hints rows. In the custom order a row can be dragged to another visible row: `HopRowView` tracks the press and
    the drag, `HopPanelView` turns the release into a row with `ReorderDrop` (Core), and `SwitcherController.moveRow`
    changes the slots the same way Shift+Up and Shift+Down do. `WindowGlyph` (Core) gives the geometry of the position
-   glyph.
+   glyph. The default view is a card grid (Settings > Look > View): `HopCardView` draws one card, `CardGrid` (Core) gives
+   the columns, arrow navigation, visible grid rows, drop target and panel size, and `HopTileView` is the shared base
+   of cards and rows (mouse, selection). The list is the other view.
 7. **Raiser.** `WindowRaiser` sets `AXFrontmost` on the app, un-minimizes the window if needed, raises it with
    `AXRaise`, and activates the app. The order matters, and it is commented in the file.
 

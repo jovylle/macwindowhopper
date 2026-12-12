@@ -34,6 +34,7 @@ enum SettingsKey {
     static let screenScope = "mwh.screenScope"
     static let excludedBundleIDs = "mwh.excludedBundleIDs"
     static let order = "mwh.order"
+    static let viewStyle = "mwh.viewStyle"
     static let showDelayMilliseconds = "mwh.showDelayMilliseconds"
     static let holdModifier = "mwh.holdModifier"
     static let lookPreset = "mwh.lookPreset"
@@ -91,6 +92,7 @@ final class SettingsStore: ObservableObject {
             screenScope: rawValue(SettingsKey.screenScope, defaults) ?? fallback.screenScope,
             excludedBundleIDs: Set(excluded),
             order: rawValue(SettingsKey.order, defaults) ?? fallback.order,
+            viewStyle: rawValue(SettingsKey.viewStyle, defaults) ?? fallback.viewStyle,
             showDelayMilliseconds: (defaults.object(forKey: SettingsKey.showDelayMilliseconds) as? Int)
                 ?? fallback.showDelayMilliseconds,
             holdModifier: rawValue(SettingsKey.holdModifier, defaults) ?? fallback.holdModifier,
@@ -116,6 +118,7 @@ final class SettingsStore: ObservableObject {
         defaults.set(settings.screenScope.rawValue, forKey: SettingsKey.screenScope)
         defaults.set(settings.excludedBundleIDs.sorted(), forKey: SettingsKey.excludedBundleIDs)
         defaults.set(settings.order.rawValue, forKey: SettingsKey.order)
+        defaults.set(settings.viewStyle.rawValue, forKey: SettingsKey.viewStyle)
         defaults.set(settings.showDelayMilliseconds, forKey: SettingsKey.showDelayMilliseconds)
         defaults.set(settings.holdModifier.rawValue, forKey: SettingsKey.holdModifier)
         defaults.set(settings.lookPreset.rawValue, forKey: SettingsKey.lookPreset)
