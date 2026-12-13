@@ -1,6 +1,6 @@
 // MRUOrdering.swift
-// Most-recently-used order for windows. The app calls noteUsed when an app activates (its focused window)
-// and when the switcher raises a window. Listing sorts by this order; windows never seen keep their
+// Most-recently-used order for windows. The app calls noteUsed when an app activates (its focused window),
+// when a switcher session starts (the window being left) and when the switcher raises a window. Listing sorts by this order; windows never seen keep their
 // incoming order after the known ones.
 //
 // Gotchas:
