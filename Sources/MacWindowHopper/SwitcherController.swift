@@ -42,8 +42,9 @@
 //   same letters, so the list's letters are the only ones that are taken. Sticky sessions get plain letters.
 // - Only windows on screen right now are listed, plus any minimized or hidden-app windows the settings include
 //   (WindowFilter). `MacWindowHopper --list` prints the list with the default settings (ListCommand).
-// - The MRU order is updated when an app activates (its focused window) and when we raise a window.
-//   Never sort by CG z-order here. The "by app" order (Settings) regroups that MRU order (AppGrouping).
+// - The MRU order is updated when an app activates (its focused window), when a session starts (the frontmost app's
+//   focused window, the one the user is leaving; a switch inside one app does not activate it) and when we raise a
+//   window. Never sort by CG z-order here. The "by app" order (Settings) regroups that MRU order (AppGrouping).
 // - Our own windows are never listed, and the switcher never reacts to system windows.
 // - While the Diagnostics "Test Option+Tab" box is on (TriggerStats.isChecking), holdTab returns at once. The trigger
 //   counts the press and the switcher does not open. Option+Shift+V and the menu still open it. Nothing else changes.
@@ -151,6 +152,7 @@ final class SwitcherController: HoldInput {
         guard tabDeduper.accept(at: started) else { return }
         if case .idle = phase {
             session = settings.current
+            noteFrontmostFocus()
             load()
             guard !windows.isEmpty || message != nil else { return }
             let opening = SwitcherSelection.openingIndex(count: windows.count)
@@ -202,6 +204,7 @@ final class SwitcherController: HoldInput {
             endSession()
         }
         session = settings.current
+        noteFrontmostFocus()
         load()
         selection = SwitcherSelection(count: windows.count, index: SwitcherSelection.openingIndex(count: windows.count))
         phase = .sticky
@@ -606,5 +609,13 @@ final class SwitcherController: HoldInput {
             return
         }
         mru.noteUsed(windowID)
+    }
+
+    /// Records the focused window of the frontmost app before a session lists windows. Moving between windows of
+    /// one app (a popup and its parent, for example) does not activate the app, so this is the only point that
+    /// records the window the user is leaving.
+    private func noteFrontmostFocus() {
+        guard let frontmost = NSWorkspace.shared.frontmostApplication else { return }
+        noteActivated(processID: frontmost.processIdentifier)
     }
 }
