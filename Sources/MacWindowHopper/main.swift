@@ -1,11 +1,13 @@
 // main.swift
-// Entry point. Runs as an accessory app: no Dock icon, only the menu bar item. `--list` is a console
-// diagnostic (see ListCommand.swift) and exits before NSApplication starts.
+// Entry point. Runs as an accessory app: no Dock icon, only the menu bar item. `switch` and `--list` are console
+// commands (see SwitchCommand.swift and ListCommand.swift) and exit before NSApplication starts.
 //
 // Gotchas:
 // - The delegate is a top-level constant on purpose: NSApplication holds its delegate weakly.
 // - LSUIElement in Info.plist does the same for the .app; setting the policy here also covers `swift run`.
-// - The --list check must stay above NSApplication.shared: starting the app would create the UI and triggers.
+// - The console checks must stay above NSApplication.shared: starting the app would create the UI and triggers.
+// - `switch` (`MacWindowHopper switch`, SwitchCommand.swift) opens the switcher in the running app, or launches it
+//   through macwindowhopper://switch. It is only the second word, so `--list switch` stays a listing.
 // - `--list [--all] [--screens all|current]` prints the listing (ListCommand.swift). `--screens` defaults to current.
 // - `--render-demo <png> [--dark|--light] [--screens all|current] [--short-titles] [--preset <name>] [--hide <parts>]`
 //   (DemoRender.swift) is checked here too, for the same reason. It draws fake windows to a PNG, reads no windows and
@@ -22,6 +24,9 @@
 import AppKit
 
 let arguments = CommandLine.arguments
+if arguments.count > 1, arguments[1] == "switch" {
+    exit(SwitchCommand.run())
+}
 if arguments.contains("--list") {
     guard let scope = ListCommand.screenScope(in: arguments) else {
         print(ListCommand.usage)

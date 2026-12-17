@@ -26,6 +26,8 @@
 //   press or release; the controller drops the duplicate.
 // - During a Diagnostics shortcut check (TriggerStats.isChecking) each Option+Tab keyDown is counted as "seen by key
 //   listener", autorepeats included. It is still swallowed, and SwitcherController does not open the switcher.
+// - Start, rebuilds, creation failures (logged once per distinct reason) and disabled events go to the trigger log,
+//   as does each non-repeat Option+Tab press it sees.
 
 import AppKit
 import MacWindowHopperCore
@@ -57,6 +59,8 @@ final class EventTapTrigger {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var healthTimer: Timer?
+    /// The last tap creation failure written to the trigger log, so a 2 s retry loop logs it once.
+    private var lastLoggedFailure: String?
 
     init(input: HoldInput, stats: TriggerStats) {
         self.input = input
@@ -80,6 +84,7 @@ final class EventTapTrigger {
     /// Recreates the tap from scratch. Used after sleep, display changes, and by the menu's re-arm item.
     @discardableResult
     func rebuild() -> Bool {
+        let wasRunning = tap != nil
         teardown()
         let mask: CGEventMask =
             (1 << CGEventMask(CGEventType.keyDown.rawValue)) | (1 << CGEventMask(CGEventType.flagsChanged.rawValue))
@@ -92,6 +97,10 @@ final class EventTapTrigger {
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else {
             lastFailure = AXIsProcessTrusted() ? "macOS did not create the event tap" : "Accessibility not granted"
+            if lastLoggedFailure != lastFailure {
+                lastLoggedFailure = lastFailure
+                TriggerLog.record("event tap error", lastFailure)
+            }
             return false
         }
         let runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0)
@@ -99,6 +108,12 @@ final class EventTapTrigger {
         tap = created
         source = runLoopSource
         lastFailure = nil
+        if lastLoggedFailure != nil {
+            TriggerLog.record("event tap", "recovered")
+        } else {
+            TriggerLog.record("event tap", wasRunning ? "rebuilt" : "started")
+        }
+        lastLoggedFailure = nil
         return true
     }
 
@@ -128,10 +143,17 @@ final class EventTapTrigger {
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         switch type {
-        case .tapDisabledByTimeout, .tapDisabledByUserInput:
+        case .tapDisabledByTimeout:
             if let tap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
+            TriggerLog.record("event tap disabled", "by timeout; re-enabled")
+            return Unmanaged.passUnretained(event)
+        case .tapDisabledByUserInput:
+            if let tap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            TriggerLog.record("event tap disabled", "by user input; re-enabled")
             return Unmanaged.passUnretained(event)
         case .keyDown:
             return handleKeyDown(event)
@@ -156,7 +178,9 @@ final class EventTapTrigger {
             stats.recordKeyListenerTab()
             let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
             if !isRepeat {
-                input?.holdTab(shift: flags.contains(.maskShift))
+                let shifted = flags.contains(.maskShift)
+                TriggerLog.record("event tap trigger", holdModifier.displayName + (shifted ? "+Shift+Tab" : "+Tab"))
+                input?.holdTab(shift: shifted)
             }
             return nil
         }

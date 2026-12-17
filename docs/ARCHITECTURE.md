@@ -21,7 +21,9 @@ trigger  ->  controller  ->  provider  ->  filter  ->  panel  ->  raiser
 ```
 
 1. **Trigger.** One of: the event tap (`EventTapTrigger`, Option+Tab), a Carbon hotkey (`HotKeyTrigger`,
-   Option+Shift+V and the Option+Tab fallback), the menu item (`StatusMenu`), or the URL scheme (`AppDelegate`).
+   Option+Shift+V and the Option+Tab fallback), the menu item (`StatusMenu`), the URL scheme (`AppDelegate`), or
+   `MacWindowHopper switch` (`SwitchCommand`: a distributed notification to the running app, or the URL link when
+   none is running).
 2. **Controller.** `SwitcherController` starts one session. It copies the settings once, so a change applies to the
    next session. A hold session (Option held) shows the panel only after the quick-press delay. A sticky session
    (menu, Option+Shift+V, URL) takes the keyboard.
@@ -59,6 +61,9 @@ trigger  ->  controller  ->  provider  ->  filter  ->  panel  ->  raiser
 - **Diagnostics** reads both paths: the event tap's state, the hotkey registration status, and `TriggerStats`
   counts for the shortcut check. `DiagnosticsSnapshot`, `DiagnosticsVerdict` and `DiagnosticsSummary` (Core) turn the
   snapshot into findings and text.
+- **Trigger log.** `TriggerLog` (app) appends trigger events and errors to the local
+  `~/Library/Logs/MacWindowHopper/trigger.log` on a background queue; nothing reads it from the network.
+  `TriggerLogFile` (Core) formats each line and trims the file to its newest lines, and is unit tested.
 
 ## Filter rules and RejectionReason
 
@@ -108,6 +113,7 @@ code that opens a connection for a report, and it runs only after Send is presse
 
 `main.swift` checks the console flags before `NSApplication` starts, so they never create UI or triggers:
 
+- `switch` (`SwitchCommand`) opens the switcher in the running app, or launches it with `macwindowhopper://switch`
 - `--list`, `--list --all`, `--list --screens all` (`ListCommand`)
 - `--diagnose` (`DiagnoseCommand`)
 - `--render-demo`, `--render-demo-settings`, `--render-demo-diagnostics`, `--render-demo-report` (demo renders with fake data)

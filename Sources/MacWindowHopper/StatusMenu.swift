@@ -1,7 +1,7 @@
 // StatusMenu.swift
 // The menu bar item: "Show windows" (the trigger that never depends on the keyboard), a few plain status
-// lines for diagnosis, Re-arm triggers, Open Accessibility settings, Settings, and Quit. The icon turns into a
-// warning when a trigger is down. The item can be removed (Settings: show menu bar icon off).
+// lines for diagnosis, Re-arm triggers, Open Accessibility settings, Reveal log, Settings, and Quit. The icon
+// turns into a warning when a trigger is down. The item can be removed (Settings: show menu bar icon off).
 //
 // Gotchas:
 // - With the icon hidden, the menu is not reachable. Settings opens from macwindowhopper://settings or by
@@ -16,6 +16,7 @@
 // - "Diagnostics..." opens the Diagnostics window (DiagnosticsWindow.swift). It is the place for the live shortcut check;
 //   the status lines above stay as they are.
 // - "Report a problem..." opens the report window (ReportWindow.swift), above Diagnostics. It sends nothing by itself.
+// - "Reveal log" shows the local trigger.log in Finder (TriggerLog.reveal). It never sends anything.
 
 import AppKit
 import Carbon
@@ -28,6 +29,7 @@ final class StatusMenu: NSObject {
         let openDiagnostics: () -> Void
         let openReport: () -> Void
         let openSettings: () -> Void
+        let revealLog: () -> Void
     }
 
     private let actions: Actions
@@ -105,6 +107,7 @@ final class StatusMenu: NSObject {
         menu.addItem(.separator())
         menu.addItem(item("Report a problem...", #selector(openReport)))
         menu.addItem(item("Diagnostics...", #selector(openDiagnostics)))
+        menu.addItem(item("Reveal log", #selector(revealLog)))
         menu.addItem(item("Settings...", #selector(openSettings), key: ","))
         menu.addItem(item("Quit \(AppInfo.displayName)", #selector(quit), key: "q"))
     }
@@ -137,6 +140,10 @@ final class StatusMenu: NSObject {
 
     @objc private func openSettings() {
         actions.openSettings()
+    }
+
+    @objc private func revealLog() {
+        actions.revealLog()
     }
 
     @objc private func quit() {

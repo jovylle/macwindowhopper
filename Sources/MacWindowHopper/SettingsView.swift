@@ -20,6 +20,7 @@
 // - Order Custom shows "Reset arrangement" on the Windows tab, which clears the stored custom slots
 //   (ArrangementStore). The next session lists windows from the cleared state. No other setting changes.
 // - The selected tab is view state only. It is not stored, so the window opens on Look each time it is made.
+// - About has a Reveal log button (TriggerLog.reveal), which shows the local trigger.log in Finder.
 
 import AppKit
 import MacWindowHopperCore
@@ -214,6 +215,12 @@ struct SettingsView: View {
                     LabeledContent("Name", value: AppInfo.displayName)
                     LabeledContent("Version", value: SettingsView.versionText)
                     LabeledContent("Repository", value: AppInfo.repositoryURL)
+                    Button("Reveal log") {
+                        TriggerLog.reveal()
+                    }
+                    Text("Trigger events and errors are saved to ~/Library/Logs/MacWindowHopper/trigger.log on this Mac. Nothing is sent.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
             .tabItem { Label("About", systemImage: "info.circle") }

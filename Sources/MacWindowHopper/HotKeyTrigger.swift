@@ -24,6 +24,8 @@
 //   real machine yet; see README "Known limits".
 // - During a Diagnostics shortcut check (TriggerStats.isChecking) each Option+Tab press (plain or with Shift) is
 //   counted as "seen by hotkey fallback". The press still runs the same path, which the switcher ignores during a check.
+// - Each press handled here (Option+Shift+V and the fallback Hold+Tab) goes to the trigger log. register() logs
+//   whether each always-on key registered, or why it failed (taken by another app, or the status code).
 
 import AppKit
 import Carbon
@@ -157,6 +159,22 @@ final class HotKeyTrigger {
                 add(binding)
             }
         }
+        if let status = stickyStatus {
+            recordRegistration("Option+Shift+V", status: status)
+        }
+        if let status = optionTabStatus {
+            recordRegistration("\(holdModifier.displayName)+Tab", status: status)
+        }
+    }
+
+    private func recordRegistration(_ name: String, status: OSStatus) {
+        if status == noErr {
+            TriggerLog.record("hotkey registered", name)
+        } else if status == OSStatus(eventHotKeyExistsErr) {
+            TriggerLog.record("hotkey error", "\(name) is taken by another app")
+        } else {
+            TriggerLog.record("hotkey error", "\(name) failed (status \(status))")
+        }
     }
 
     /// Registers the session keys while a hold session runs, and removes them all when it ends. `letters` are
@@ -274,8 +292,11 @@ final class HotKeyTrigger {
         guard let target = registrations[id]?.target else { return }
         switch target {
         case .openSticky:
+            TriggerLog.record("hotkey trigger", "Option+Shift+V")
             onSticky()
         case .holdTab(let shift):
+            let key = holdModifier.displayName + (shift ? "+Shift+Tab" : "+Tab")
+            TriggerLog.record("hotkey trigger", key)
             stats.recordHotkeyTab()
             onHoldTab(shift)
         case .holdCommand(let command):
