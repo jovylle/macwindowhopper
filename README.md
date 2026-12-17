@@ -37,7 +37,7 @@ Option+Tab that works while the key listener is blocked, and the Diagnostics win
 - Hop Hints: press a row's letter to jump to that window.
 - Most recently used order, or grouped by app.
 - Close a window or quit its app from the list (Backspace and Shift+Backspace).
-- Settings window, URL scheme (`macwindowhopper://`), and a `--list` console command.
+- Settings window, URL scheme (`macwindowhopper://`), a `switch` CLI trigger and a `--list` console command.
 - Diagnostics window with a live check of the shortcut and of Secure Event Input.
 - Report a problem window. It sends nothing unless you press Send (see Report a problem).
 - Light and dark appearance, Reduce Motion, VoiceOver labels on each row.
@@ -124,6 +124,7 @@ Any one of these opens the switcher. They work independently.
 | Menu bar item > Show windows | Opens the switcher; the keyboard then drives it. |
 | Option+Shift+V | Opens the switcher (no Accessibility needed for this key). |
 | `macwindowhopper://switch` | Opens the switcher. Run `open "macwindowhopper://switch"` from a terminal or a Shortcut. |
+| `macwindowhopper switch` | Opens the switcher from a terminal, Shortcut or script. It tells the running app to open it, or opens the URL scheme when the app is not running (see Debugging). |
 
 Clicking a row switches to it.
 
@@ -304,6 +305,15 @@ Open it from the menu bar item (Diagnostics...), with `macwindowhopper://diagnos
 
 Preview it without a desktop: `MacWindowHopper --render-demo-diagnostics out.png [--secure-input]`.
 
+### Trigger log
+
+The app appends trigger events and errors to `~/Library/Logs/MacWindowHopper/trigger.log`: app launch and
+Accessibility state, event tap start, rebuilds, creation failures and disabled-by-timeout or user-input events,
+hotkey registration results, Option+Tab and Option+Shift+V presses seen by each path, menu, URL and CLI triggers,
+re-arms, wake and display changes. Each line starts with a UTC timestamp. The file is local, holds no window titles,
+and is capped at 64 KB: before it grows past the cap it is trimmed to its newest 500 lines. **Reveal log** in the
+menu bar item or Settings > About shows it in Finder. Nothing in it is sent anywhere.
+
 ## Report a problem
 
 Menu bar item **Report a problem...** (above Diagnostics), or `macwindowhopper://report`, opens a short form. One field
@@ -440,9 +450,18 @@ on the Mac. Record the result of each step.
   Accessibility window to its window number. Apple can change or remove it. Everything else is public API
   (see [docs/decisions/0001-public-apis-only.md](docs/decisions/0001-public-apis-only.md)).
 - **Raising:** uses public Accessibility calls only. Some apps ignore AXRaise.
-- **No log file yet.** The Diagnostics window's shortcut check counts presses only while it is open, and nothing is saved.
 
 ## Debugging
+
+`MacWindowHopper switch` opens the switcher in the running app and exits, for Shortcuts (`Run Shell Script`),
+scripts and other launchers. It needs no Accessibility permission. If no copy of the app is running, it opens
+`macwindowhopper://switch`, which launches the app; open or install the app once so macOS knows the scheme. To call
+it as `macwindowhopper switch` from `PATH`, link the app binary there:
+
+```sh
+mkdir -p ~/.local/bin
+ln -s /Applications/MacWindowHopper.app/Contents/MacOS/MacWindowHopper ~/.local/bin/macwindowhopper
+```
 
 `MacWindowHopper --list` prints the windows the switcher would list for the screen under the pointer, then
 exits. It shows no UI and changes nothing. Run it from the build output:

@@ -48,6 +48,10 @@ macOS tells us. It never holds a window title, the name of an app's window, a fi
   the email is not remembered.
 - Your text stays in memory while the app runs. It is cleared when you close the window after a report was sent. It is
   not written to disk.
+- The trigger log at `~/Library/Logs/MacWindowHopper/trigger.log` records trigger events and errors (see the README,
+  "Trigger log") so a trigger that does not work can be explained. It holds no window titles and is never sent;
+  **Reveal log** only shows it in Finder. The same folder holds `last-list.txt`, the last window listing the
+  switcher built, which is overwritten on each listing and can hold window titles. It is never sent either.
 
 ## The key
 

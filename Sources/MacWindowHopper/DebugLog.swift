@@ -5,13 +5,17 @@
 // Gotchas:
 // - The file holds window titles, which are personal. It is overwritten on every listing and never sent.
 // - Writing is best effort: a failure is ignored, because the switcher must never fail over a log file.
+// - `directory` is shared with TriggerLog.swift, which writes trigger.log in the same folder.
 
 import Foundation
 
 enum DebugLog {
+    /// Folder for the local diagnostic files, shared with TriggerLog. Nothing in it is sent anywhere.
+    static let directory = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Logs/MacWindowHopper", isDirectory: true)
+
     static func writeLastList(_ text: String, appReads: [String] = []) {
-        let directory = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/MacWindowHopper", isDirectory: true)
+        let directory = DebugLog.directory
         let stamp = ISO8601DateFormatter().string(from: Date())
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -1,6 +1,7 @@
 // AppDelegate.swift
-// Wires the app together: starts the triggers (event tap, hotkey, URL scheme, menu bar item), asks for
-// Accessibility on launch, and re-arms the triggers after sleep and display changes.
+// Wires the app together: starts the triggers (event tap, hotkey, URL scheme, CLI, menu bar item), asks for
+// Accessibility on launch, and re-arms the triggers after sleep and display changes. Trigger events and errors go
+// to the local trigger.log through TriggerLog.
 //
 // Gotchas:
 // - AXIsProcessTrustedWithOptions with the prompt flag is called once on launch. Without the grant the
@@ -23,6 +24,8 @@
 //   tap, re-registers the hotkeys when the hold key changes, and shows or hides the menu bar item. The sink runs
 //   once at launch with the stored values.
 // - Reopening the app (launching it again, which the hidden menu bar icon relies on) opens Settings.
+// - `MacWindowHopper switch` (SwitchCommand) posts a distributed notification that this delegate observes. It opens
+//   the sticky switcher like the URL scheme; the handler hops to the main queue before touching the UI.
 
 import AppKit
 import ApplicationServices
@@ -38,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var diagnosticsWindow = DiagnosticsWindowController(
         stats: triggerStats,
         snapshot: { [weak self] in self?.diagnosticsSnapshot() ?? DiagnosticsSnapshot() },
-        rearm: { [weak self] in self?.rearmTriggers() },
+        rearm: { [weak self] in self?.rearmTriggers(reason: "diagnostics window") },
         openAccessibility: { [weak self] in self?.openAccessibilitySettings() }
     )
     private lazy var reportWindow = ReportWindowController(
@@ -55,12 +58,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         stats: triggerStats
     )
     private lazy var statusMenu = StatusMenu(actions: StatusMenu.Actions(
-        showWindows: { [weak self] in self?.controller.openSticky() },
-        rearm: { [weak self] in self?.rearmTriggers() },
+        showWindows: { [weak self] in
+            TriggerLog.record("menu trigger", "Show windows")
+            self?.controller.openSticky()
+        },
+        rearm: { [weak self] in self?.rearmTriggers(reason: "menu") },
         openAccessibilitySettings: { [weak self] in self?.openAccessibilitySettings() },
         openDiagnostics: { [weak self] in self?.openDiagnostics() },
         openReport: { [weak self] in self?.openReport() },
-        openSettings: { [weak self] in self?.openSettings() }
+        openSettings: { [weak self] in self?.openSettings() },
+        revealLog: { TriggerLog.reveal() }
     ))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -88,6 +95,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: NSApplication.didChangeScreenParametersNotification,
             object: nil
         )
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(cliSwitchRequested),
+            name: SwitchCommand.notificationName,
+            object: nil
+        )
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+        let trust = AXIsProcessTrusted() ? "granted" : "not granted"
+        TriggerLog.record("app launched", "version \(version); Accessibility \(trust)")
         refreshStatus()
         showSettingsOnFirstRun()
     }
@@ -102,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == AppInfo.urlScheme {
+            TriggerLog.record("url trigger", url.host ?? "unknown")
             switch url.host {
             case "switch": controller.openSticky()
             case "settings": openSettings()
@@ -149,8 +166,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshStatus()
     }
 
-    /// Rebuilds the event tap and re-registers the hotkey, then refreshes the menu bar status.
-    func rearmTriggers() {
+    /// Rebuilds the event tap and re-registers the hotkey, then refreshes the menu bar status. `reason` goes in the
+    /// trigger log (menu, diagnostics window, wake, display change).
+    func rearmTriggers(reason: String) {
+        TriggerLog.record("re-arm triggers", reason)
         eventTap.rebuild()
         hotKey.register()
         refreshStatus()
@@ -171,6 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         helper.arguments = ["-c", "sleep 1; /usr/bin/open -n \"$0\"", bundlePath]
         do {
             try helper.run()
+            TriggerLog.record("accessibility granted while running", "relaunching the app")
             NSApp.terminate(nil)
         } catch {
             relaunching = false
@@ -197,10 +217,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func systemDidWake() {
-        rearmTriggers()
+        rearmTriggers(reason: "wake")
     }
 
     @objc private func screensDidChange() {
-        rearmTriggers()
+        rearmTriggers(reason: "display change")
+    }
+
+    @objc private func cliSwitchRequested(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            TriggerLog.record("cli trigger", "switch")
+            self?.controller.openSticky()
+        }
     }
 }
